@@ -167,6 +167,24 @@ def classify(status, authenticated):
     return Result(False, f"HTTP {status}，检查身份、权限、配额或端点配置，不切换")
 
 
+def has_api_data(target, payload):
+    # An empty model catalog or an onboarding-only tier list cannot confirm usable access.
+    def identifier(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    if not isinstance(payload, dict) or "error" in payload:
+        return False
+    if target.body is None:
+        models = payload.get("data")
+        return isinstance(models, list) and any(
+            isinstance(model, dict) and identifier(model.get("id")) for model in models
+        )
+    tier = payload.get("currentTier")
+    return (isinstance(tier, dict) and identifier(tier.get("id"))) or identifier(
+        payload.get("cloudaicompanionProject")
+    )
+
+
 def probe(controller, target, key):
     # HTTPSConnection negotiates TLS with the fixed API hostname after the local CONNECT.
     # Never place API tokens in URLs, controller calls, command arguments or redirected requests.
@@ -186,14 +204,14 @@ def probe(controller, target, key):
         result = classify(res.status, bool(key))
         if 200 <= res.status < 300 and key:
             try:
-                payload = json.loads(res.read(1024 * 1024))
+                raw = res.read(1024 * 1024 + 1)
+                payload = json.loads(raw) if len(raw) <= 1024 * 1024 else None
             except ValueError:
                 payload = None
-            if not isinstance(payload, dict) or "error" in payload or not (
-                isinstance(payload.get("data"), list) if not target.body else
-                any(field in payload for field in ("currentTier", "allowedTiers", "cloudaicompanionProject"))
-            ):
-                return Result(False, "API 未返回预期数据，无法验证权限")
+            if not has_api_data(target, payload):
+                return Result(False, "API 未返回有效的模型或账户数据，无法验证权限")
+            label = "模型目录" if target.body is None else "账户层级或项目"
+            return Result(True, f"HTTP {res.status}，已认证并读取{label}数据")
         return result
     except ssl.SSLCertVerificationError:
         return Result(False, "TLS 证书验证失败，不切换")

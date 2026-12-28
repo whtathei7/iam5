@@ -121,7 +121,10 @@ class HealthTests(unittest.TestCase):
                 health.read_key(filename)
 
     def test_verified_tunnel_and_fixed_requests(self):
-        for target, method, body in [(OPENAI, "GET", b'{"data":[]}'), (GOOGLE, "POST", b'{"currentTier":{}}')]:
+        for target, method, body in [
+            (OPENAI, "GET", b'{"data":[{"id":"example"}]}'),
+            (GOOGLE, "POST", b'{"currentTier":{"id":"example"}}'),
+        ]:
             with patch.object(health.http.client, "HTTPSConnection") as factory:
                 local = Mock(proxy_port=7890)
                 conn = factory.return_value
@@ -137,6 +140,30 @@ class HealthTests(unittest.TestCase):
                 args = conn.request.call_args.args
                 self.assertEqual(args[:3], (method, target.path, target.body))
                 self.assertEqual(args[3]["Authorization"], "Bearer private-marker")
+
+    def test_authenticated_health_requires_meaningful_data(self):
+        for invalid in [None, {}, {"data": []}, {"data": [{}]}, {"data": [{"id": " "}]},
+                        {"error": {}, "data": [{"id": "example"}]}]:
+            self.assertFalse(health.has_api_data(OPENAI, invalid))
+        for invalid in [None, {}, {"currentTier": None}, {"currentTier": {}}, {"currentTier": {"id": 1}},
+                        {"allowedTiers": [{"id": "possible"}]}, {"cloudaicompanionProject": "  "}]:
+            self.assertFalse(health.has_api_data(GOOGLE, invalid))
+        self.assertTrue(health.has_api_data(GOOGLE, {"cloudaicompanionProject": "test-project"}))
+
+    def test_switch_to_an_empty_authenticated_response_rolls_back(self):
+        for target, empty in [(OPENAI, b'{"data":[]}'), (GOOGLE, b'{"currentTier":null}')]:
+            controller = ControllerStub()
+            controller.proxy_port = 7890
+            controller.check_chain = Mock()
+            with patch.object(health.http.client, "HTTPSConnection") as factory:
+                conn = factory.return_value
+                conn.sock.getsockname.return_value = ("127.0.0.1", 12345)
+                success = Mock(status=200)
+                success.read.return_value = empty
+                conn.getresponse.side_effect = [Mock(status=503), Mock(status=503), success]
+                self.assertFalse(health.verify(controller, target, "private-marker", True))
+                self.assertEqual(controller.updates, ["second", "first"])
+                self.assertEqual(controller.selected, "first")
 
     def test_wrong_policy_blocks_credential_and_redirects_are_not_followed(self):
         with patch.object(health.http.client, "HTTPSConnection") as factory:

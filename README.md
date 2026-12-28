@@ -74,7 +74,7 @@ sh scripts/verify-openclash-codex.sh --watch 300 --failover
 | Codex 的 ChatGPT 模式 | GET `https://chatgpt.com/backend-api/codex/models?client_version=X.Y.Z` | 只做匿名连通性检查 |
 | Antigravity | POST `https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` | 可选本机 Google OAuth 访问令牌 |
 
-匿名 401 只表示端点可达。加 `--authenticated` 才会校验认证后的 2xx 及 JSON 结构。以当前用户持有、权限 0600 的单行私有文件保存凭据，默认路径为 `/etc/openclash/iam5-openai.key` 和 `/etc/openclash/iam5-google.token`。支持 `--credentials-dir` 和 `--service codex` 或 `--service antigravity`。Google 访问令牌过期后需更新。不要把凭据提交到 Git、写入订阅或发送到聊天。检查不发起付费推理，完整验收仍需在实际客户端登录并完成一次请求或补全。
+匿名 401 只表示端点可达。加 `--authenticated` 后还会核对 2xx 响应的实际内容。OpenAI 需返回至少一个非空模型 ID，Google 需返回当前层级 ID 或项目标识。空模型列表、空权限字段和仅有可选层级的响应均判为未通过。以当前用户持有、权限 0600 的单行私有文件保存凭据，默认路径为 `/etc/openclash/iam5-openai.key` 和 `/etc/openclash/iam5-google.token`。支持 `--credentials-dir` 和 `--service codex` 或 `--service antigravity`。Google 访问令牌过期后需更新。不要把凭据提交到 Git、写入订阅或发送到聊天。检查不发起付费推理，完整验收仍需在实际客户端登录并完成一次请求或补全。
 
 连续两次网络错误、超时、HTTP 408 或 5xx 才触发脚本切换。候选最多 8 个，先 HEAD 预检，切换后连续两次实际请求成功才保留，失败则恢复原选择。认证失败、403、429、证书错误和手动直连不触发切换。成功切换后该组保持选中的节点，持续监控依赖脚本运行。要恢复内核自动策略，在客户端重新选中对应 API 组。
 
