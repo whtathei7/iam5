@@ -231,7 +231,8 @@ async function 拉取优选文本(网址) {
   try {
     const 响应 = await fetch(网址, {
       signal: 控制器.signal,
-      redirect: 'error',
+      // 2026-01-20 的 workerd 仅接受 manual 或 follow。下方丢弃所有非 2xx 响应。
+      redirect: 'manual',
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
     const 上限 = 256 * 1024;
