@@ -76,3 +76,25 @@ test('Windows 安装器要求本机私网地址和 HTTPS 订阅，配置私有�
   assert.doesNotMatch(ps, /(?:Write-\w+|throw)\s+[^\n]*\$(?:apiKey|cleanSources|SourceUrl|sourceLines)\b/i);
   assert.ok(ps.indexOf('if ($CheckOnly)') < ps.indexOf('Invoke-WebRequest'));
 });
+
+test('离线订阅链接保留令牌大小写，不联网，不接受带路径的域名，退出时清空', async () => {
+  const {createHash} = await import('node:crypto');
+  const {runInNewContext} = await import('node:vm');
+  const html = read('deploy/openclash/subscription.html');
+  const script = html.split('<script>')[1].split('</script>')[0];
+  assert.ok(html.includes("script-src 'sha256-"+createHash('sha256').update(script).digest('base64')+"'"));
+  assert.match(html,/connect-src 'none'/);
+  const fields = Object.fromEntries([...html.matchAll(/ id="([a-zA-Z]+)"/g)].map(m=>[m[1],{}]));
+  const events = {};
+  runInNewContext(script, {document:{getElementById:id=>fields[id]},window:{addEventListener:(k,v)=>events[k]=v}});
+  fields.host.value = 'Test.example.com';
+  fields.token.value = 'A1_abc-Z'.repeat(6);
+  fields.token.oninput();
+  assert.equal(fields.link.value, 'https://test.example.com/'+fields.token.value+'/sub?target=clash');
+  fields.host.value = 'test.example.com/path';
+  fields.host.oninput();
+  assert.equal(fields.link.value,'');
+  events.pagehide();
+  assert.equal(fields.token.value,'');
+  assert.equal(fields.copyLink.disabled,true);
+});

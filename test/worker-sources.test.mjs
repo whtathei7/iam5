@@ -34,8 +34,8 @@ test('多线源在其余源重定向时仍可下发并缓存，遵守 workerd �
     return new Response('104.19.1.1:443#电信 | 90MB/s', {status: 302, headers: {Location: 'https://other.example.org/'}});
   });
   // 即使旧面板显式启用测活，Cloudflare 网段也不发起 TCP 连接。
-  const env = {u: crypto.randomUUID(), OPT_PROBE: 'yes', ECH_REQUIRED: 'no'};
-  const get = () => worker.fetch(new Request('https://example.org/' + env.u + '/sub'), env, {});
+  const env = {SUB_TOKEN: crypto.randomUUID(),u: crypto.randomUUID(), OPT_PROBE: 'yes', ECH_REQUIRED: 'no'};
+  const get = () => worker.fetch(new Request('https://example.org/' + env.SUB_TOKEN + '/sub'), env, {});
   const first = await get();
   assert.equal(first.status, 200);
   assert.match(first.headers.get('X-Opt'), /;selected=12;/);
@@ -71,10 +71,10 @@ test('区域直链去重后进入三地候选，两个 API 组各自覆盖三地
     }
     return new Response(null,{status: 503});
   });
-  const env = {u: crypto.randomUUID(), OPT_PROBE:'no', ECH_REQUIRED:'no',
+  const env = {SUB_TOKEN: crypto.randomUUID(),u: crypto.randomUUID(), OPT_PROBE:'no', ECH_REQUIRED:'no',
     OPT_POOL:'https://speed.example.org/result.csv#多线@EU'};
   const request = path => worker.fetch(new Request('https://example.org/'+path), env, {});
-  const sub = await request(env.u + '/sub?target=clash');
+  const sub = await request(env.SUB_TOKEN + '/sub?target=clash');
   const build = sub.headers.get('X-Iam5-Build');
   assert.match(build, /^[0-9a-f]{16}$/);
   assert.equal((await request('robots.txt')).headers.get('X-Iam5-Build'), build);
@@ -90,7 +90,7 @@ test('区域直链去重后进入三地候选，两个 API 组各自覆盖三地
   }
   seen.length=0;
   env.OPT_REGIONAL='no';
-  const disabled = await request(env.u + '/sub?target=clash');
+  const disabled = await request(env.SUB_TOKEN + '/sub?target=clash');
   assert.equal(seen.length,0);
   assert.doesNotMatch(await disabled.text(), /104\.18\.10[0-4]\./);
 });
@@ -99,7 +99,7 @@ test('只有环境绑定可启用订阅，缺少或错误的密钥不继承上�
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(null, {status: 503}));
   const id = crypto.randomUUID();
   const request = (path, env, init) => worker.fetch(new Request('https://example.org/' + path, init), env, {});
-  assert.equal((await request(id + '/region', {U: id})).status, 200);
+  assert.equal((await request(id + '/region', {U: id})).status, 404);
   for (const env of [{}, {D:'custom'}, {u:'invalid'}, {U:'00000000-0000-0000-0000-000000000000'}]) {
     for (const [path, init] of [
       [id + '/sub'], ['custom/sub'], [''], [id + '/region'], ['submit', {method:'POST'}],
@@ -125,8 +125,8 @@ test('候选不足时旧测速源也拒绝跟随重定向，保留已解析的�
     if (url.searchParams.has('time')) legacy.push(init);
     return new Response(null, {status:302, headers:{Location:'https://other.example.org/'}});
   });
-  const env = {U: crypto.randomUUID(), OPT_REGION:'JP', OPT_PROBE:'no', ECH_REQUIRED:'no'};
-  const res = await worker.fetch(new Request('https://example.org/' + env.U + '/sub?target=clash'), env, {});
+  const env = {SUB_TOKEN: crypto.randomUUID(),U: crypto.randomUUID(), OPT_REGION:'JP', OPT_PROBE:'no', ECH_REQUIRED:'no'};
+  const res = await worker.fetch(new Request('https://example.org/' + env.SUB_TOKEN + '/sub?target=clash'), env, {});
   assert.equal(res.status, 200);
   assert.match(await res.text(), /104\.18\.91\.9/);
   assert.equal(legacy.length, 1);

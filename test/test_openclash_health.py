@@ -218,6 +218,23 @@ class HealthTests(unittest.TestCase):
                 self.assertEqual(args[:3], (method, target.path, target.body))
                 self.assertEqual(args[3]["Authorization"], "Bearer private-marker")
 
+    def test_anonymous_success_still_requires_api_data(self):
+        with patch.object(health.http.client, "HTTPSConnection") as factory:
+            conn = factory.return_value
+            local = Mock(proxy_port=7890)
+            res = Mock(status=200)
+            conn.getresponse.return_value = res
+            for body in [b"<html>login required</html>", b"{}", b'{"data":[]}']:
+                res.read.return_value = body
+                self.assertFalse(health.probe(local, OPENAI, None).ok)
+            res.read.return_value = b'{"models":[{"slug":"example"}]}'
+            target = health.codex_chatgpt("0.180.0")
+            ok = health.probe(local, target, None)
+            self.assertTrue(ok.ok)
+            self.assertIn("未验证身份", ok.message)
+            res.read.return_value = b'{"models":[{}]}'
+            self.assertFalse(health.probe(local, target, None).ok)
+
     def test_authenticated_health_requires_meaningful_data(self):
         for invalid in [None, {}, {"data": []}, {"data": [{}]}, {"data": [{"id": " "}]},
                         {"error": {}, "data": [{"id": "example"}]}]:

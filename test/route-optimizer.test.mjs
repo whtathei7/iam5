@@ -458,7 +458,7 @@ test('套用脚本可重复执行，工人脚本语法保持有效', t => {
   assert.doesNotMatch(二次.toString(), /随机补足节点\(4\)/);
   assert.doesNotMatch(二次.toString(), /name: "🚄 电信大带宽"/);
   assert.doesNotMatch(二次.toString(), /name: "🧠 Codex智能"/);
-  assert.equal(二次.toString().split('/* ROUTE_OPT_START calm */').length, 3);
+  assert.doesNotMatch(二次.toString(), /官方直连地址|备用地址列表|家宽节点源|function 处理订阅值\(/);
   execFileSync(process.execPath, ['--check', '_worker.js'], { cwd });
 });
 
@@ -477,7 +477,7 @@ test('订阅请求会走优选、保底前置和缓存', async t => {
   const 工人 = await import('../_worker.js');
   const 令牌 = '351c9981-04b6-4103-aa4b-864aa9c91469';
   const 测试ECH配置 = 'AEX+DQBBjgAgACD+zopphOEd4wE3MjhUHOMvon4iwlravt7ZRBqu34NpQwAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=';
-  const 测试环境 = { u: 令牌, ECH_CONFIG: 测试ECH配置 };
+  const 测试环境 = { SUB_TOKEN: 令牌, u: crypto.randomUUID(), ECH_CONFIG: 测试ECH配置 };
   const 请求订阅 = () => 工人.default.fetch(new Request(`https://example.com/${令牌}/sub`), 测试环境, { waitUntil() {} });
   const 第一次 = await 请求订阅();
   assert.equal(第一次.status, 200);
@@ -488,7 +488,7 @@ test('订阅请求会走优选、保底前置和缓存', async t => {
   assert.ok(行1.length >= 8 && 行1.length <= 36, `节点数量异常: ${行1.length} ${摘要1}`);
   assert.equal(行1.every(行 => new URL(行).searchParams.get('ech') === 测试ECH配置), true);
   assert.equal(行1.some(行 => /cloudflare-ech\.com\+/.test(行)), false);
-  const 普通环境 = { u: 令牌 };
+  const 普通环境 = { SUB_TOKEN: 令牌, u: crypto.randomUUID() };
   const 普通订阅 = await 工人.default.fetch(new Request(`https://nocfg.example/${令牌}/sub`), 普通环境, { waitUntil() {} });
   assert.equal(普通订阅.status, 200);
   assert.equal(普通订阅.headers.get('X-ECH-Mode'), 'off');
@@ -518,7 +518,7 @@ test('订阅请求会走优选、保底前置和缓存', async t => {
   assert.doesNotMatch(Clash正文, /query-server-name:/);
   assert.match(Clash正文, /path: "?\/assets\/[0-9a-f]+\?ed=2048"?/);
   assert.match(Clash正文, /- name: "⚡ 自动选择"\s*\n\s+type: url-test/);
-  assert.match(Clash正文, /url: https:\/\/www\.gstatic\.com\/generate_204\s*\n\s+expected-status: 204\s*\n\s+interval: 600\s*\n\s+tolerance: 50\s*\n\s+lazy: true/);
+  assert.match(Clash正文, /url: https:\/\/www\.gstatic\.com\/generate_204\s*\n\s+expected-status: 204\s*\n\s+interval: 3600\s*\n\s+tolerance: 50\s*\n\s+lazy: true/);
   assert.doesNotMatch(Clash正文, /电信大带宽|电信低延迟|Codex智能/);
   assert.match(Clash正文, /- name: "🚀 节点选择"\s*\n\s+type: select\s*\n\s+proxies:\s*\n\s+- "⚡ 自动选择"\s*\n\s+- "🎯 全球直连"/);
   assert.match(Clash正文, /- name: "🤖 OpenAI"\s*\n\s+type: select\s*\n\s+proxies:\s*\n\s+- "Codex API"\s*\n\s+- "⚡ 自动选择"\s*\n\s+- "🚀 节点选择"/);
@@ -531,7 +531,7 @@ test('订阅请求会走优选、保底前置和缓存', async t => {
   assert.match(Clash正文, /MATCH,🐟 漏网之鱼/);
   const Surge配置 = await 工人.default.fetch(new Request(`https://example.com/${令牌}/sub?target=surge`), 测试环境, { waitUntil() {} });
   const Surge正文 = await Surge配置.text();
-  assert.match(Surge正文, /⚡ 自动选择 = url-test, .+, url=http:\/\/www\.gstatic\.com\/generate_204, interval=600, tolerance=50/);
+  assert.match(Surge正文, /⚡ 自动选择 = url-test, .+, url=http:\/\/www\.gstatic\.com\/generate_204, interval=3600, tolerance=50/);
   assert.match(Surge正文, /🚀 节点选择 = select, ⚡ 自动选择, 🎯 全球直连/);
   const 单盒配置 = await 工人.default.fetch(new Request(`https://example.com/${令牌}/sub?target=singbox`), 测试环境, { waitUntil() {} });
   const 单盒 = JSON.parse(await 单盒配置.text());

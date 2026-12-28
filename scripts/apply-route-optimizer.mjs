@@ -7,11 +7,11 @@ import { fileURLToPath } from 'url';
 const 根目录 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const 目标 = path.join(根目录, '_worker.js');
 // workerd 将入口模块的命名导出视作额外处理器。仅源模块保留供测试使用的 export。
-const 核心 = ['route-optimizer-core.mjs', 'read-feed.mjs', 'proxy-pool.mjs'].map(文件 =>
+const 核心 = ['route-optimizer-core.mjs', 'read-feed.mjs', 'proxy-pool.mjs', 'traffic-guard.mjs'].map(文件 =>
   fs.readFileSync(path.join(根目录, 'src', 文件), 'utf8').replace(/^export (?=(?:async )?(?:function|const) )/gm, '')
 ).join('\n');
+const v4 = fs.readFileSync(path.join(根目录, 'src/v4-entry.js'), 'utf8');
 const 胶水 = fs.readFileSync(path.join(根目录, 'src/route-optimizer-glue.js'), 'utf8');
-const 后台样式 = fs.readFileSync(path.join(根目录, 'src/admin-calm.css'), 'utf8');
 let 源 = fs.readFileSync(目标, 'utf8').replace(/\r\n/g, '\n');
 
 function 包裹(名称, 内容) {
@@ -35,35 +35,8 @@ function 写入(名称, 锚点, 内容) {
   源 = 源.slice(0, 位) + 块 + 源.slice(位 + 锚点.length);
 }
 
-function 缩进(文本, 空格) {
-  const 行 = String(文本 || '').replace(/^\n/, '').replace(/\n$/, '').split('\n');
-  const 非空 = 行.filter(行文本 => 行文本.trim());
-  const 最小 = 非空.reduce((值, 行文本) => Math.min(值, 行文本.match(/^ */)[0].length), 80);
-  return 行.map(行文本 => (行文本.trim() ? ' '.repeat(空格) + 行文本.slice(最小) : '')).join('\n');
-}
-
 function 处理订阅钩子() {
-  const 名称 = 'subscribe';
-  const 开始 = `/* ROUTE_OPT_START ${名称} */`;
-  const 结束 = `/* ROUTE_OPT_END ${名称} */`;
-  const 遗留起 = '/* ROUTE_OPT_LEGACY_START */';
-  const 遗留止 = '/* ROUTE_OPT_LEGACY_END */';
-  let 旧代码 = '';
-  if (源.includes(遗留起)) {
-    const 起 = 源.indexOf(遗留起) + 遗留起.length;
-    const 止 = 源.indexOf(遗留止, 起);
-    if (止 < 0) throw new Error('旧订阅逻辑标记不完整');
-    旧代码 = 源.slice(起, 止);
-  } else {
-    const 起点 = '  const 是否有自定义优选 = 自定义优选地址列表.length > 0 || 自定义优选域名列表.length > 0;\n';
-    const 终点 = '  if (最终链接列表.length === 0) {\n';
-    const 起 = 源.indexOf(起点);
-    const 止 = 源.indexOf(终点);
-    if (起 < 0 || 止 < 0 || 止 <= 起) throw new Error('找不到订阅生成插入点');
-    旧代码 = 源.slice(起, 止);
-  }
-  const 块 = `${开始}
-  let 已写入优化节点 = false;
+  写入('subscribe', '', `
   if (!禁用优选 && 启用线路优化) {
     try {
       线路入口域名 = 工作器域名504;
@@ -81,7 +54,6 @@ function 处理订阅钩子() {
           await 添加独立入口节点列表(入口节点, 入口.uuid, 入口.domain);
         }
         if (线路优化摘要.startsWith('on;')) 线路优化摘要 += ';backends=' + (独立入口.length + 1);
-        已写入优化节点 = true;
       } else {
         线路优化摘要 = 'fallback';
       }
@@ -91,113 +63,14 @@ function 处理订阅钩子() {
   } else {
     线路优化摘要 = 'off';
   }
-  if (!已写入优化节点) {
-${遗留起}
-${缩进(旧代码, 4)}
-${遗留止}
-  }
-${结束}
-`;
-  if (源.includes(开始)) {
-    const 起 = 源.indexOf(开始);
-    const 止 = 源.indexOf(结束, 起);
-    if (止 < 0) throw new Error('订阅标记不完整');
-    let 尾 = 止 + 结束.length;
-    if (源[尾] === '\n') 尾++;
-    源 = 源.slice(0, 起) + 块 + 源.slice(尾);
-    return;
-  }
-  const 起点 = '  const 是否有自定义优选 = 自定义优选地址列表.length > 0 || 自定义优选域名列表.length > 0;\n';
-  const 终点 = '  if (最终链接列表.length === 0) {\n';
-  const 起 = 源.indexOf(起点);
-  const 止 = 源.indexOf(终点);
-  源 = 源.slice(0, 起) + 块 + 源.slice(止);
+  // Never replace a working local subscription with unrelated regions or a placeholder.
+  if (!最终链接列表.length) return new Response(null, {status:503, headers:v4NoStore});`);
 }
-
-function 套上简洁样式(样式) {
-  const 开始 = '/* ROUTE_OPT_START calm */';
-  const 结束 = '/* ROUTE_OPT_END calm */';
-  const 块 = `${开始}\n${样式.trim()}\n${结束}\n`;
-  if (源.includes(开始)) {
-    const 转义 = 文本 => 文本.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    源 = 源.replace(new RegExp(转义(开始) + '[\\s\\S]*?' + 转义(结束) + '\\n?', 'g'), 块);
-    return;
-  }
-  const 锚 = '        </style>';
-  const 次数 = 源.split(锚).length - 1;
-  if (次数 !== 2) throw new Error('后台样式结束标记数量不对: ' + 次数);
-  源 = 源.split(锚).join(块 + 锚);
-}
-
-const 面板 = `                        <div style="margin-bottom: 15px;">
-                                <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-weight: bold; text-shadow: 0 0 3px #00f0ff;">线路优化</label>
-                            <div style="padding: 15px; background: rgba(15, 3, 40, 0.6); border: 1px solid #00f0ff; border-radius: 5px;">
-                                <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff; margin-bottom: 8px;">
-                                    <input type="checkbox" id="optEnabled" checked style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                    <span style="font-size: 1.05rem;">启用线路优化</span>
-                                </label>
-                                <div style="display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 12px;">
-                                    <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optAnchor" checked style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>最快节点前置</span>
-                                    </label>
-                                    <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optProbe" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>检测自有公网 IP（不含 Cloudflare）</span>
-                                    </label>
-                                    <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optBalance" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>头部轮换</span>
-                                    </label>
-                                    <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optMerge" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>自定义节点合并默认池</span>
-                                    </label>
-                                </div>
-                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">合并 BestCF、多线测速及亚洲、欧洲和北美的候选。地区取自来源标签，实际速度请在客户端复测。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
-                                <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-                                    <div style="min-width: 120px; flex: 1;">
-                                        <label style="display: block; margin-bottom: 6px; color: #00f0ff;">下发数量</label>
-                                        <input type="number" id="optLimit" value="36" min="8" max="120" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
-                                    </div>
-                                    <div style="min-width: 160px; flex: 1;">
-                                        <label style="display: block; margin-bottom: 6px; color: #00f0ff;">IPv6 策略</label>
-                                        <select id="v6policy" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
-                                            <option value="off">不下发</option>
-                                            <option value="backup">仅备胎</option>
-                                            <option value="mix">等权混合</option>
-                                        </select>
-                                    </div>
-                                    <div style="min-width: 140px; flex: 1;">
-                                        <label style="display: block; margin-bottom: 6px; color: #00f0ff;">地区优选</label>
-                                        <select id="optRegion" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
-                                            <option value="all">全部</option>
-                                            <option value="AS">亚洲</option>
-                                            <option value="EU">欧洲</option>
-                                            <option value="NA">北美</option>
-                                            <option value="HK">香港</option>
-                                            <option value="TW">台湾</option>
-                                            <option value="JP">日本</option>
-                                            <option value="SG">新加坡</option>
-                                            <option value="US">美国</option>
-                                            <option value="KR">韩国</option>
-                                            <option value="DE">德国</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                <div style="margin-top: 12px;">
-                                    <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
-                                    <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信@AS、#移动@EU 或 #多线@NA 等" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
-                                </div>
-                                <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">订阅请求会触发超过 10 分钟的缓存更新，6 小时内可先用上一份。公共名单只提供 Cloudflare 入口，实际连通性请用客户端测试。仅为已获授权的自定义 IP 开启检测。</small>
-                            </div>
-                        </div>
-`;
 
 写入(
   'banner',
   '// CFnew - 终端 v3.1\n// 版本: v3.1 \n',
-  '// CFnew - 终端 v3.1\n// 版本: v3.1 \n// 线路优化方案已启用\n'
+  '// iam5 v4.1.0\n// 线路优化与安全控制\n'
 );
 
 // 重新套用时也移除上游的公开示例令牌，避免复用同一实例上次请求的值。
@@ -324,12 +197,7 @@ if (旧源) {
   }
   return 快照;
 }`,
-  `  if (快照.ev === 'no' && 快照.et === 'no' && 快照.ex === 'no') {
-    快照.ev = 'yes';
-  }
-  if (快照.ech === 'yes') {
-    快照.dkby = 'yes';
-  }
+  `  快照.dkby = 'yes';
   const 线路选项 = 整理线路选项(快照);
   快照.opt = 线路选项.enabled ? 'yes' : 'no';
   快照.optProbe = 线路选项.probe ? 'yes' : 'no';
@@ -368,12 +236,39 @@ if (旧源) {
   const 自动测速网址 = 'https://www.gstatic.com/generate_204';
   const 自动选择节点 = 挑选自动最快节点(节点列表586, 16);
   const 列出测速节点 = 列表 => 列表.length ? 列表.map(节点 => \`      - \${处理本地值622(节点.name)}\`).join('\\n') : '      - DIRECT';
+  // File stays on the router. No secondary credentials pass through the Worker.
+  const 本机备用 = v4Yes(当前环境.LOCAL_BACKUP_PROVIDER);
+  const 导入备用 = 本机备用 ? ['    use: [iam5-authorized]'] : [];
+  const 备用配置 = 本机备用 ? [
+    'proxy-providers:',
+    '  iam5-authorized:',
+    '    type: file',
+    '    path: ./proxy_provider/iam5-authorized.yaml'
+  ] : [];
+  // A local provider is a second failure domain. Keep it out of the
+  // primary URL test even if one of its nodes happens to be faster.
+  const 备用组 = 本机备用 ? [
+    '  - name: "iam5-机场备用"',
+    '    type: select',
+    ...导入备用,
+    '  - name: "iam5-主备"',
+    '    type: fallback',
+    '    url: ' + 自动测速网址,
+    '    expected-status: 204',
+    '    interval: 3600',
+    '    timeout: 6000',
+    '    lazy: true',
+    '    proxies:',
+    '      - "' + 自动选择组名 + '"',
+    ...导入备用
+  ] : [];
+  const 主备选项 = 本机备用 ? ['      - "iam5-主备"', '      - "iam5-机场备用"'] : [];
   const 自动选择组 = [
     '  - name: "' + 自动选择组名 + '"',
     '    type: url-test',
     '    url: ' + 自动测速网址,
     '    expected-status: 204',
-    '    interval: 600',
+    '    interval: 3600',
     '    tolerance: 50',
     '    lazy: true',
     '    proxies:',
@@ -385,19 +280,21 @@ if (旧源) {
     '    type: fallback',
     '    url: ' + 项.url,
     '    expected-status: "200-299/400-499"',
-    '    interval: 600',
+    '    interval: 1800',
     '    timeout: 6000',
     '    lazy: true',
+    ...导入备用,
     '    proxies:',
     列出测速节点(自动选择节点.slice(0, 8))
   ].join('\\n'));
   const 自动优先仅 = [
+    ...主备选项,
     '      - "' + 自动选择组名 + '"',
     '      - "🚀 节点选择"',
     '      - "🎯 全球直连"',
     节点仅
   ].join('\\n');
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), 自动选择组, ...应用回退组, '  - name: "🚀 节点选择"', '    type: select', '    proxies:', '      - "' + 自动选择组名 + '"', '      - "🎯 全球直连"', 节点仅,`
+  const 值值577 = [...备用配置, 解码64('cHJveHktZ3JvdXBzOg=='), 自动选择组, ...备用组, ...应用回退组, '  - name: "🚀 节点选择"', '    type: select', '    proxies:', ...主备选项, '      - "' + 自动选择组名 + '"', '      - "🎯 全球直连"', 节点仅,`
 );
 
 写入(
@@ -406,7 +303,7 @@ if (旧源) {
   `  const 自动选择名 = '⚡ 自动选择';
   const 自动候选 = 挑选自动最快节点(节点列表560.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : (名称列表557[0] || 'DIRECT');
-  行列表555.push(\`\${自动选择名} = url-test, \${自动名单}, url=http://www.gstatic.com/generate_204, interval=600, tolerance=50, timeout=5\`);
+  行列表555.push(\`\${自动选择名} = url-test, \${自动名单}, url=http://www.gstatic.com/generate_204, interval=3600, tolerance=50, timeout=5\`);
   行列表555.push(\`🚀 节点选择 = select, \${自动选择名}, 🎯 全球直连, \${列表553}\`);
   行列表555.push(\`🪐 Antigravity = select, \${自动选择名}, \${处理值值列表(名称列表557)}\`);`
 );
@@ -417,7 +314,7 @@ if (旧源) {
   `  const 自动选择名 = '⚡ 自动选择';
   const 自动候选 = 挑选自动最快节点(节点列表550.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(',') : (名称列表548[0] || 'DIRECT');
-  行列表546.push(\`\${自动选择名} = url-test,\${自动名单},url=http://www.gstatic.com/generate_204,interval=600,tolerance=50\`);
+  行列表546.push(\`\${自动选择名} = url-test,\${自动名单},url=http://www.gstatic.com/generate_204,interval=3600,tolerance=50\`);
   行列表546.push(\`🚀 节点选择 = select,\${自动选择名},🎯 全球直连,\${列表542}\`);
   行列表546.push(\`🪐 Antigravity = select,\${自动选择名},\${处理值值列表(名称列表548, { compact: true })}\`);`
 );
@@ -428,7 +325,7 @@ if (旧源) {
   `  const 自动选择名 = '⚡ 自动选择';
   const 自动候选 = 挑选自动最快节点(节点列表.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : 'direct';
-  行列表538.push(\`url-latency-benchmark=\${自动选择名}, \${自动名单}, check-interval=600, tolerance=50, img-url=https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png\`);
+  行列表538.push(\`url-latency-benchmark=\${自动选择名}, \${自动名单}, check-interval=3600, tolerance=50, img-url=https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png\`);
   行列表538.push(\`static=🚀 节点选择, \${自动选择名}, \${列表534}, direct, img-url=\${解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0tvb2xzb24vUXVyZUBtYXN0ZXIvSWNvblNldC9Db2xvci9Qcm94eS5wbmc=')}\`);
   行列表538.push(\`static=🪐 Antigravity, \${自动选择名}, \${处理值值列表(名称列表)}\`);`
 );
@@ -454,7 +351,7 @@ if (旧源) {
       tag: '⚡ 自动选择',
       outbounds: 自动选择出站.length ? 自动选择出站 : ['direct'],
       url: 'https://www.gstatic.com/generate_204',
-      interval: '10m',
+      interval: '1h',
       tolerance: 50,
       idle_timeout: '30m'
     }, {
@@ -468,7 +365,7 @@ if (旧源) {
       outbounds: ['Antigravity API', '⚡ 自动选择', 'select', 'direct', ...出站值],
       default: 'Antigravity API'
     }, ...应用探测.map(项 => ({
-      type: 'urltest', tag: 项.name, url: 项.url, interval: '10m',
+      type: 'urltest', tag: 项.name, url: 项.url, interval: '30m',
       tolerance: 100, idle_timeout: '30m',
       outbounds: 自动选择出站.length ? 自动选择出站.slice(0, 8) : ['direct']
     })), {`
@@ -504,14 +401,17 @@ for (const [名称, 行列表, 节名] of [
 写入(
   'codex-openai-priority',
   `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 处理值选择值(名称列表584),`,
-  `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', '      - "Codex API"', 自动优先仅,
-  '  - name: "🪐 Antigravity"', '    type: select', '    proxies:', '      - "Antigravity API"', 自动优先仅,`
+  `'  - name: "🤖 OpenAI"', '    type: select', ...导入备用, '    proxies:', '      - "Codex API"', 自动优先仅,
+  '  - name: "🪐 Antigravity"', '    type: select', ...导入备用, '    proxies:', '      - "Antigravity API"', 自动优先仅,
+  '  - name: "iam5-Markets"', '    type: select', ...导入备用, '    proxies:', 自动优先仅,`
 );
 
 写入(
   'codex-development-rules',
   `'  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI', '  - DOMAIN-SUFFIX,openai.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,chatgpt.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaistatic.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',`,
-  `...开发工具规则().map(规则 => '  - ' + 规则),
+  `'  - DOMAIN,api.exchange.coinbase.com,iam5-Markets',
+  '  - DOMAIN,api.kraken.com,iam5-Markets',
+  ...开发工具规则().map(规则 => '  - ' + 规则),
   '  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI',
   '  - DOMAIN-SUFFIX,github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,codeload.github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.s3.amazonaws.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,release-assets.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,npmjs.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,yarnpkg.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,pypi.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,pythonhosted.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,crates.io,🤖 OpenAI', '  - DOMAIN-SUFFIX,golang.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,maven.apache.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,gradle.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,nuget.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',`
 );
@@ -532,8 +432,7 @@ for (const [名称, 行列表, 节名] of [
       最终链接列表.push(...生成扩展超文本链接列表来源源(列表, 独立用户, 独立域名, 加密客户端问候配置501, false, 别名命名器502));
     }
   }
-  if (启用原生地址) {
-    if (当前工作器地区 === 'CUSTOM') {`
+  if (启用原生地址) await 添加节点列表来源列表([{ip: 工作器域名504, isp:'原生地址'}]);`
 );
 
 写入(
@@ -542,28 +441,43 @@ for (const [名称, 行列表, 节名] of [
   `${核心}\n${胶水}\nasync function 处理订阅请求(请求507, 用户506, 网址505 = null) {\n`
 );
 
-写入(
-  'fetch-context',
-  'async fetch(请求735, 本地值734, 本地值733) {\n    try {\n',
-  'async fetch(请求735, 本地值734, 本地值733) {\n    try {\n      当前环境 = 本地值734 || {};\n      执行上下文 = 本地值733 || null;\n      const 访客响应 = 处理访客边界(请求735, 本地值734);\n      if (访客响应) return 访客响应;\n'
-);
+写入('v4-entry', 'export default {', `${v4}
+export default {
+  async fetch(req, env = {}, ctx) {
+    try { return await v4Route(req, env, ctx); }
+    catch { return new Response(null, {status:503, headers:v4NoStore}); }
+  }
+};
+const v4Subscription = {`);
+
+写入('fetch-context', 'async fetch(请求735, 本地值734, 本地值733) {\n    try {\n',
+  `async fetch(请求735, 本地值734, 本地值733) {
+    try {
+      当前环境 = 本地值734;
+      执行上下文 = 本地值733 || null;
+      自定义优选地址列表 = [];
+      自定义优选域名列表 = [];`);
+
+// The old KV object contained secrets and arbitrary settings, including proxy
+// overrides. Reuse only the address cache, never the old configuration.
+写入('v4-store', '      await 处理值键值值(本地值734);',
+  `      键值存储 = 本地值734.C || 本地值734.c || null;
+      键值配置 = {dkby:'yes'};`);
+写入('v4-serializer', '      const 网址698 = new URL(请求735.url);',
+  `      const 网址698 = new URL(请求735.url);
+      return await 处理订阅请求(请求735, 认证令牌, 网址698);`);
 
 写入(
   'fetch-apply',
   "      启用家宽链式 = 获取配置开关值('jk', false, 本地值734.jk || 本地值734.JK);\n",
-  "      启用家宽链式 = 获取配置开关值('jk', false, 本地值734.jk || 本地值734.JK);\n      应用线路优化开关();\n"
-);
-
-写入(
-  'config-apply',
-  "  禁用优选 = !!(有效配置.yxby && 有效配置.yxby.toLowerCase() === 'yes');\n}",
-  "  禁用优选 = !!(有效配置.yxby && 有效配置.yxby.toLowerCase() === 'yes');\n  应用线路优化开关();\n}"
+  "      应用线路优化开关();\n"
 );
 
 写入(
   'header',
   '  return new Response(订阅内容, {\n',
   `  响应头部列表['X-Iam5-Build'] = 入口版本;
+  响应头部列表['Referrer-Policy'] = 'no-referrer';
   if (线路优化摘要) 响应头部列表['X-Opt'] = 线路优化摘要;
   return new Response(订阅内容, {
 `
@@ -615,183 +529,7 @@ for (const [名称, 行列表, 节名] of [
           path: 生成抗阻断路径(项目443, 用户454)`
 );
 
-写入(
-  'vless-new-server',
-  "    const 安全地址87 = 项目89.ip.includes(':') ? `[${项目89.ip}]` : 项目89.ip;",
-  `    const 服务器89 = 项目89.kind === 'domain' && 项目89.frontDomain ? 项目89.frontDomain : 项目89.ip;
-    const 安全地址87 = 服务器89.includes(':') ? \`[\${服务器89}]\` : 服务器89;
-    const 节点前置域名89 = 项目89.frontDomain || 工作器域名98;
-    const 节点网页套接字路径89 = 生成抗阻断路径(项目89, 用户99);`
-);
-
-写入(
-  'vless-new-front-safe-port',
-  "      let 链接85 = `${协议}://${用户99}@${安全地址87}:${端口88}?encryption=none&security=tls&sni=${工作器域名98}&fp=chrome&type=ws&host=${工作器域名98}&path=${网页套接字路径91}`;",
-  "      let 链接85 = `${协议}://${用户99}@${安全地址87}:${端口88}?encryption=none&security=tls&sni=${节点前置域名89}&fp=chrome&type=ws&host=${节点前置域名89}&path=${节点网页套接字路径89}`;"
-);
-
-写入(
-  'vless-new-front-other-port',
-  "      let 链接79 = `${协议}://${用户99}@${安全地址87}:${端口88}?encryption=none&security=tls&sni=${工作器域名98}&fp=chrome&type=ws&host=${工作器域名98}&path=${网页套接字路径91}`;",
-  "      let 链接79 = `${协议}://${用户99}@${安全地址87}:${端口88}?encryption=none&security=tls&sni=${节点前置域名89}&fp=chrome&type=ws&host=${节点前置域名89}&path=${节点网页套接字路径89}`;"
-);
-
-写入(
-  'trojan-new-server',
-  "    const 安全地址 = 项目62.ip.includes(':') ? `[${项目62.ip}]` : 项目62.ip;",
-  `    const 服务器62 = 项目62.kind === 'domain' && 项目62.frontDomain ? 项目62.frontDomain : 项目62.ip;
-    const 安全地址 = 服务器62.includes(':') ? \`[\${服务器62}]\` : 服务器62;
-    const 节点前置域名62 = 项目62.frontDomain || 工作器域名;
-    const 节点网页套接字路径62 = 生成抗阻断路径(项目62, 用户);`
-);
-
-写入(
-  'trojan-new-front-safe-port',
-  "      let 链接59 = `${atob('dHJvamFuOi8v')}${密码}@${安全地址}:${端口61}?security=tls&sni=${工作器域名}&fp=chrome&type=ws&host=${工作器域名}&path=${网页套接字路径}`;",
-  "      let 链接59 = `${atob('dHJvamFuOi8v')}${密码}@${安全地址}:${端口61}?security=tls&sni=${节点前置域名62}&fp=chrome&type=ws&host=${节点前置域名62}&path=${节点网页套接字路径62}`;"
-);
-
-写入(
-  'trojan-new-front-other-port',
-  "      let 链接 = `${atob('dHJvamFuOi8v')}${密码}@${安全地址}:${端口61}?security=tls&sni=${工作器域名}&fp=chrome&type=ws&host=${工作器域名}&path=${网页套接字路径}`;",
-  "      let 链接 = `${atob('dHJvamFuOi8v')}${密码}@${安全地址}:${端口61}?security=tls&sni=${节点前置域名62}&fp=chrome&type=ws&host=${节点前置域名62}&path=${节点网页套接字路径62}`;"
-);
-
 处理订阅钩子();
-
-写入(
-  'panel',
-  '                                <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-weight: bold; text-shadow: 0 0 3px #00f0ff;">优选IP筛选设置</label>\n',
-  `${面板}                                <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-weight: bold; text-shadow: 0 0 3px #00f0ff;">优选IP筛选设置</label>\n`
-);
-
-写入(
-  'ipv6-box',
-  'id="ipv6Enabled" checked',
-  'id="ipv6Enabled"'
-);
-
-写入(
-  'ipv6-hint',
-  '选择要使用的IP版本和运营商，未选中的将被过滤',
-  '选择要使用的IP版本和运营商，未选中的将被过滤。IPv6 是否进入订阅还看上面的「IPv6 策略」，默认不下发。'
-);
-
-写入(
-  'ui-load',
-  "  写入开关值('ipv6Enabled', 配置.ipv6, true);\n  写入开关值('ispMobile', 配置.ispMobile, true);\n",
-  `  写入开关值('ipv6Enabled', 配置.ipv6, false);
-  写入开关值('optEnabled', 配置.opt, true);
-  写入开关值('optAnchor', 配置.optAnchor, true);
-  写入开关值('optProbe', 配置.optProbe, false);
-  写入开关值('optBalance', 配置.optBalance, false);
-  写入开关值('optMerge', 配置.optMerge, false);
-  写入字段值('optLimit', 配置.optLimit || '36');
-  写入字段值('v6policy', 配置.v6policy || 'off');
-  写入字段值('optRegion', 配置.optRegion || 'all');
-  写入字段值('optPool', 配置.optPool || '');
-  写入开关值('ispMobile', 配置.ispMobile, true);
-`
-);
-
-写入(
-  'ui-save',
-  "    ispTelecom: 读取开关值('ispTelecom', true)\n  };",
-  `    ispTelecom: 读取开关值('ispTelecom', true),
-    opt: 读取开关值('optEnabled', true),
-    optAnchor: 读取开关值('optAnchor', true),
-    optProbe: 读取开关值('optProbe', false),
-    optBalance: 读取开关值('optBalance', false),
-    optMerge: 读取开关值('optMerge', false),
-    optLimit: 读取字段值('optLimit') || '36',
-    v6policy: 读取字段值('v6policy') || 'off',
-    optRegion: 读取字段值('optRegion') || 'all',
-    optPool: 读取字段值('optPool')
-  };`
-);
-
-写入(
-  'ipv6-read',
-  "    ipv6: 读取开关值('ipv6Enabled', true),",
-  "    ipv6: 读取开关值('ipv6Enabled', false),"
-);
-
-写入(
-  'reset',
-  "          alpn: ''\n        })",
-  `          alpn: '',
-          opt: '',
-          optLimit: '',
-          optProbe: '',
-          optBalance: '',
-          optAnchor: '',
-          optMerge: '',
-          v6policy: '',
-          optRegion: '',
-          optPool: ''
-        })`
-);
-
-写入(
-  'quiet-uuid',
-  `              return new Response(JSON.stringify({
-                error: '访问被拒绝',
-                message: '当前 Worker 已启用自定义路径模式，UUID 访问已禁用'
-              }), {
-                status: 403,
-                headers: {
-                  'Content-Type': 'application/json'
-                }
-              });`,
-  '                return 安静页面(404);'
-);
-
-写入(
-  'quiet-uuid-hint',
-  `                return new Response(JSON.stringify({
-                  error: 'UUID错误 请注意变量名称是u不是uuid'
-                }), {
-                  status: 403,
-                  headers: {
-                    'Content-Type': 'application/json'
-                  }
-                });`,
-  '                return 安静页面(404);'
-);
-
-写入(
-  'quiet-uuid-sub',
-  `                  return new Response(JSON.stringify({
-                    error: 'UUID错误'
-                  }), {
-                    status: 403,
-                    headers: {
-                      'Content-Type': 'application/json'
-                    }
-                  });`,
-  '                  return 安静页面(404);'
-);
-
-写入(
-  'quiet-early',
-  `          return new Response('Not Found', {
-            status: 404
-          });`,
-  '          return 安静页面(404);'
-);
-
-写入(
-  'quiet-404',
-  `      return new Response(JSON.stringify({
-        error: 'Not Found'
-      }), {
-        status: 404,
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      });`,
-  '      return 安静页面(404);'
-);
 
 写入(
   'quiet-500',
@@ -826,30 +564,6 @@ for (const [名称, 行列表, 节名] of [
 );
 
 写入(
-  'vless-new-ech-safe',
-  `      // 如果启用了ECH，添加ech参数（ECH需要伪装成Chrome浏览器）
-      if (启用加密客户端问候) {
-        const 域名系统值84 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
-        const 加密客户端问候域名83 = 自定义加密客户端问候域名 || 'cloudflare-ech.com';
-        链接85 += \`&ech=\${encodeURIComponent(\`\${加密客户端问候域名83}+\${域名系统值84}\`)}\`;
-      }`,
-  `      const 订阅ECH85 = 当前订阅ECH值();
-      if (订阅ECH85) 链接85 += \`&ech=\${encodeURIComponent(订阅ECH85)}\`;`
-);
-
-写入(
-  'vless-new-ech-other',
-  `      // 如果启用了ECH，添加ech参数（ECH需要伪装成Chrome浏览器）
-      if (启用加密客户端问候) {
-        const 域名系统值78 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
-        const 加密客户端问候域名77 = 自定义加密客户端问候域名 || 'cloudflare-ech.com';
-        链接79 += \`&ech=\${encodeURIComponent(\`\${加密客户端问候域名77}+\${域名系统值78}\`)}\`;
-      }`,
-  `      const 订阅ECH79 = 当前订阅ECH值();
-      if (订阅ECH79) 链接79 += \`&ech=\${encodeURIComponent(订阅ECH79)}\`;`
-);
-
-写入(
   'xhttp-ech',
   `    if (启用加密客户端问候) {
       const 域名系统值64 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
@@ -858,30 +572,6 @@ for (const [名称, 行列表, 节名] of [
     }`,
   `    const 订阅ECH参数 = 当前订阅ECH值();
     if (订阅ECH参数) 参数.set('ech', 订阅ECH参数);`
-);
-
-写入(
-  'trojan-new-ech-safe',
-  `      // 如果启用了ECH，添加ech参数（ECH需要伪装成Chrome浏览器）
-      if (启用加密客户端问候) {
-        const 域名系统值58 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
-        const 加密客户端问候域名57 = 自定义加密客户端问候域名 || 'cloudflare-ech.com';
-        链接59 += \`&ech=\${encodeURIComponent(\`\${加密客户端问候域名57}+\${域名系统值58}\`)}\`;
-      }`,
-  `      const 订阅ECH59 = 当前订阅ECH值();
-      if (订阅ECH59) 链接59 += \`&ech=\${encodeURIComponent(订阅ECH59)}\`;`
-);
-
-写入(
-  'trojan-new-ech-other',
-  `      // 如果启用了ECH，添加ech参数（ECH需要伪装成Chrome浏览器）
-      if (启用加密客户端问候) {
-        const 域名系统值 = 自定义域名系统 || 'https://223.5.5.5/dns-query';
-        const 加密客户端问候域名 = 自定义加密客户端问候域名 || 'cloudflare-ech.com';
-        链接 += \`&ech=\${encodeURIComponent(\`\${加密客户端问候域名}+\${域名系统值}\`)}\`;
-      }`,
-  `      const 订阅ECH链接 = 当前订阅ECH值();
-      if (订阅ECH链接) 链接 += \`&ech=\${encodeURIComponent(订阅ECH链接)}\`;`
 );
 
 写入(
@@ -905,13 +595,7 @@ for (const [名称, 行列表, 节名] of [
 );
 
 套用反代池(源, 写入);
-// 旧版页面使用固定的 10/10 文案，不能代表实际连通性。
-源 = 源.replace(/proxyIPAvailable: .*MTAvMTAg.*,$/gm, 行 =>
-  行.includes('MTAvMTAg5') ? "proxyIPAvailable: '已配置，连接时验证'," : "proxyIPAvailable: 'Configured, not yet tested',"
-);
-套上简洁样式(后台样式);
-
-if (!源.includes('组装线路优化节点') || !源.includes('function 整理线路选项') || 源.split('/* ROUTE_OPT_START calm */').length !== 3) {
+if (!源.includes('组装线路优化节点') || !源.includes('function 整理线路选项') || 源.includes('function 处理订阅值(') || 源.includes('家宽节点源') || 源.includes('备用地址列表')) {
   throw new Error('线路优化代码没有写进 _worker.js');
 }
 // 标识最终 Worker 内容，无需写入提交号或公开管理接口。

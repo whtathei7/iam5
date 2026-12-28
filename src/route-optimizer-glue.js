@@ -396,21 +396,25 @@ function 收成云墙(列表) {
 }
 
 async function 读取仓库优选节点() {
-  try {
-    const 列表 = await 获取值解析新地址列表();
-    return (列表 || []).slice(0, 30).map(项 => ({
-      ip: 项.ip,
-      port: 项.port || 443,
-      isp: 项.name || '优选IP',
-      tier: 1,
-      kind: 地址种类(项.ip),
-      latency: null,
-      speed: 0,
-      region: ''
-    })).filter(项 => 项.kind);
-  } catch (错误) {
-    return [];
+  // Legacy YXURL feeds may supply addresses only. Use the same download
+  // limits and network filtering as the built-in public feeds.
+  const urls = 整理兜底池(String(优选地址源 || '').replace(/,/g, '\n'));
+  const rows = [];
+  for (const entry of urls) {
+    const meta = 解析优选源(entry);
+    const body = await 拉取优选文本(meta.url);
+    for (const line of body.split(/\r?\n/)) {
+      const m = /^(\[[a-f\d:]+\]|[\d.]+)(?::(\d{1,5}))?(?:#([^\r\n]*))?$/i.exec(line.trim());
+      if (!m) continue;
+      const ip = 规范化节点主机(m[1]);
+      const port = Number(m[2] || 443);
+      if (!位于云墙网段(ip) || !云墙安全端口.includes(port)) continue;
+      rows.push({ip, port, isp:meta.isp || '多线', tier:1, kind:地址种类(ip),
+        latency:null, speed:0, region:meta.region || ''});
+      if (rows.length >= 30) return rows;
+    }
   }
+  return rows;
 }
 
 function 标成社区节点(列表, 是中转 = false) {
@@ -582,99 +586,83 @@ function 安静页面(状态 = 404) {
   return new Response(页, { status: 状态, headers: 头 });
 }
 
-function 处理访客边界(请求, 环境 = {}) {
-  let 网址;
-  try {
-    网址 = new URL(请求.url);
-  } catch (错误) {
-    return 安静页面(404);
-  }
-  if (请求.method === 'GET' && 网址.pathname === '/robots.txt') {
-    return new Response('User-agent: *\nDisallow: /\n', {
-      status: 200,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Iam5-Build': 入口版本 }
-    });
-  }
-  // 只接受这次请求的绑定。缺少密钥时，面板、订阅和两种传输均不可用。
-  const 密钥 = 环境?.u || 环境?.U;
-  if (typeof 密钥 !== 'string' || !是否有效格式(密钥) || /^0{8}-(0{4}-){3}0{12}$/.test(密钥)) {
-    return 安静页面(404);
-  }
-  if ((请求.headers.get('Upgrade') || '').toLowerCase() === 'websocket') return null;
-  if (请求.method === 'POST') return null;
-  const 令牌 = 密钥.toLowerCase();
-  const 自定义 = String((环境 && (环境.d || 环境.D)) || '').trim().toLowerCase().replace(/^\//, '');
-  const 段 = 网址.pathname.split('/').filter(Boolean);
-  const 首段 = (段[0] || '').toLowerCase();
-  const 命中 = Boolean(首段) && (首段 === 令牌 || (自定义 && 首段 === 自定义));
-  if (网址.pathname !== '/' && !命中) return 安静页面(404);
-  const 是管理 = 段.some(段名 => {
-    const 名称 = 段名.toLowerCase();
-    return 名称 === 'api' || 名称 === 'region' || 名称 === 'test-api';
-  });
-  const 是页面 = 网址.pathname === '/' || (段.length === 1 && 命中);
-  const 是订阅 = 命中 && !是页面 && !是管理;
-  if (!是订阅 && !是页面) return null;
-  const 上限 = 是订阅 ? 10 : 30;
-  if (!允许访问(是订阅 ? 'sub' : 'page', Date.now(), 上限)) return 安静页面(429);
-  return null;
-}
-
-// 在读取客户端数据前保存服务端配置。客户端传入的 p、wk、rm、s 不控制自有池。
+// v4 reads outbound policy exclusively from deployment bindings. Even an empty
+// policy is explicit: direct only, never the legacy built-in or client fallback.
 function 取反代池(环境, 机房) {
-  const 配置 = String(环境.PROXYIP_POOL || '').trim();
-  if (!配置) return null;
-  // 仅用边缘运行时提供的 colo。未配置池时不改变原版的 CF、p 或 wk。
+  const 模式 = String(环境.PROXYIP_MODE ?? 'auto').trim().toLowerCase();
+  const 启用 = v4Yes(环境.REVERSE_PROXY_ENABLED ?? 'yes') && ['auto', 'fallback'].includes(模式);
+  const 列表 = 启用 ? 解析反代池(环境.PROXYIP_POOL) : [];
+  const 清单 = 启用 ? 授权清单地址(环境.PROXYIP_FEED_URL) : '';
   const 自动地区 = 整理地区(机房);
-  const 指定地区 = ['CF', 'CUSTOM'].includes(当前工作器地区) ? '' : 当前工作器地区;
-  const 地区 = 指定地区 || (自动地区 === 'all' ? '' : 自动地区);
+  const 指定地区 = 整理地区(环境.wk || 环境.WK || '');
+  const 地区 = 指定地区 === 'all' ? 自动地区 : 指定地区;
+  const 配置 = 环境.s || 环境.S;
+  let 代理 = null;
+  if (配置 && v4Yes(环境.OUTBOUND_PROXY_ENABLED)) {
+    try { 代理 = 解析代理配置(配置); } catch {}
+  }
+  const 顺序 = String(环境.qj || 环境.QJ || '').toLowerCase();
   return {
-    列表: 解析反代池(配置),
-    自动: (String(环境.PROXYIP_MODE || '').trim().toLowerCase() || 'auto') === 'auto',
-    地区: 启用地区匹配 ? 地区 : '',
-    代理: 是否代理已启用 ? 已解析代理5配置 : null,
-    // 明确配置的优先代理解析失败时，和仅代理模式一样拒绝直连。
-    仅走代理: 仅走代理 || (!!代理5配置 && !是否代理已启用 && !启用代理降级),
-    启用代理降级
+    列表, 清单, 启用, 自动: 启用 && 模式 === 'auto',
+    地区: (环境.rm || 环境.RM) === 'no' || 地区 === 'all' ? '' : 地区,
+    代理, 仅走代理: 顺序 === 'only' || Boolean(配置 && !代理),
+    启用代理降级: 顺序 === 'no'
   };
 }
 
-function 建立自有反代连接(策略, 主机, 端口, 请求值) {
-  const 直连 = (地址, 端口值) => 连接值套接字(地址, 端口值, 请求值, 传输连接竞速数);
-  const 走代理 = (地址, 端口值) => 处理值代理连接(地址类型_网址, 地址, 端口值, 策略.代理, 请求值, null);
-  const 连上游 = async (地址, 端口值, 信号) => {
-    const 套接字 = 处理打开值套接字(地址, 端口值, 请求值);
+async function 建立自有反代连接(策略, 主机, 端口, 请求值) {
+  const lease = 策略.lease;
+  if (lease?.closed) throw Error('Session closed');
+  // One dial per target. Never race duplicate sockets for the same destination.
+  const 直连 = (地址, 端口值) => 限时建连(地址, 端口值, 连上游, 5000);
+  // Track the raw socket before any SOCKS/CONNECT handshake. Timeouts and
+  // stop requests must also close sockets still waiting for a proxy reply.
+  const 尝试 = async (地址, 端口值, 信号, 代理) => {
+    if (lease?.closed || 信号.aborted) throw Error('Session closed');
+    let raw;
     const 关闭 = () => {
-      try { 套接字.close()?.catch(() => {}); } catch {}
+      const socket = raw;
+      raw = null;
+      try { socket?.close()?.catch?.(() => {}); } catch {}
     };
-    套接字.closed?.catch(() => {});
+    const dial = {
+      connect(...args) {
+        if (lease?.closed || 信号.aborted) throw Error('Session closed');
+        raw = 请求值?.connect ? 请求值.connect(...args) : 连接(...args);
+        raw.closed?.catch(() => {});
+        lease?.onClose(关闭);
+        return raw;
+      }
+    };
     信号.addEventListener('abort', 关闭, {once: true});
     try {
-      await 套接字.opened;
-      if (信号.aborted) throw new Error('反代建连超时');
-      return 套接字;
+      const socket = 代理
+        ? await 处理值代理连接(地址类型_网址, 地址, 端口值, 策略.代理, dial, null)
+        : 处理打开值套接字(地址, 端口值, dial);
+      await socket.opened;
+      if (lease?.closed || 信号.aborted) throw Error('Session closed');
+      return socket;
     } catch (错误) {
-      if (!信号.aborted) 关闭();
+      关闭();
       throw 错误;
     } finally {
       信号.removeEventListener('abort', 关闭);
     }
   };
-  return 选择可信出站(策略, 主机, 端口, 开发工具分流, 直连, 走代理, 连上游);
-}
-
-// 未配置自有池时保留旧版 p 和地区回退，默认 CF 模式随机选择不同地址。
-async function 建立回退连接(自定义地址, 地区, 匹配, 端口, 建连) {
-  if (自定义地址) {
-    const 目标 = 解析地址值端口(自定义地址);
-    return 建连(目标.address, 目标.port || 端口);
+  const 连上游 = (地址, 端口值, 信号) => 尝试(地址, 端口值, 信号, false);
+  const 代理握手 = (地址, 端口值, 信号) => 尝试(地址, 端口值, 信号, true);
+  const 走代理 = (地址, 端口值, 信号) => 信号
+    ? 代理握手(地址, 端口值, 信号)
+    : 限时建连(地址, 端口值, 代理握手, 5000);
+  try {
+    const socket = await 选择可信出站(策略, 主机, 端口, 开发工具分流, 直连, 走代理, 连上游);
+    if (lease) {
+      if (lease.closed) throw Error('Session closed');
+      lease.connected();
+    }
+    return socket;
+  } catch (error) {
+    lease?.failed();
+    throw error;
   }
-  if (!地区 || 地区 === 'CF') {
-    const 起点 = Math.floor(Math.random() * 官方直连地址.length);
-    const 列表 = 官方直连地址.slice(起点).concat(官方直连地址.slice(0, 起点))
-      .map(host => ({ host, port: 443, region: 'CF' }));
-    return 尝试反代(列表, '', 建连);
-  }
-  const 备用 = await 获取值备用地址(地区, 匹配);
-  return 建连(备用.domain, 备用.port);
 }

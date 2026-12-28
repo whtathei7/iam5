@@ -250,6 +250,11 @@ def has_api_data(target, payload):
     if not isinstance(payload, dict) or "error" in payload:
         return False
     if target.body is None:
+        if target.host == "chatgpt.com":
+            models = payload.get("models")
+            return isinstance(models, list) and any(
+                isinstance(model, dict) and identifier(model.get("slug")) for model in models
+            )
         models = payload.get("data")
         return isinstance(models, list) and any(
             isinstance(model, dict) and identifier(model.get("id")) for model in models
@@ -277,16 +282,17 @@ def probe(controller, target, key):
         conn.request("POST" if target.body else "GET", target.path, target.body, headers)
         res = conn.getresponse()
         result = classify(res.status, bool(key), res.getheader("Retry-After") if res.status == 429 else None)
-        if 200 <= res.status < 300 and key:
+        if 200 <= res.status < 300:
             try:
                 raw = res.read(1024 * 1024 + 1)
                 payload = json.loads(raw) if len(raw) <= 1024 * 1024 else None
-            except ValueError:
+            except (ValueError, RecursionError):
                 payload = None
             if not has_api_data(target, payload):
                 return Result(False, "API 未返回有效的模型或账户数据，无法验证权限")
             label = "模型目录" if target.body is None else "账户层级或项目"
-            return Result(True, f"HTTP {res.status}，已认证并读取{label}数据")
+            auth = "已认证" if key else "匿名访问，未验证身份"
+            return Result(True, f"HTTP {res.status}，{auth}，已读取{label}数据")
         return result
     except ssl.SSLCertVerificationError:
         return Result(False, "TLS 证书验证失败，不切换")

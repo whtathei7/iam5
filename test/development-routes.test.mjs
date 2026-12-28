@@ -79,11 +79,11 @@ for (const target of ['clash', 'surge', 'loon', 'quanx', 'singbox']) {
   test(`${target} 订阅将 Codex、Antigravity 规则指向含实际节点的独立选择组`, async t => {
     t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
     // Surge 仅导出 Trojan 节点，避免无节点时的 DIRECT 回退掩盖分组错误。
-    const env = {
+    const env = {SUB_TOKEN: crypto.randomUUID(),
       u: crypto.randomUUID(), ev: 'no', et: 'yes', ECH_REQUIRED: 'no', OPT_PROBE: 'no',
       yx: '1.2.3.4:443#LocalA,5.6.7.8:443#LocalB'
     };
-    const req = new Request(`https://example.com/${env.u}/sub?target=${target}`);
+    const req = new Request(`https://example.com/${env.SUB_TOKEN}/sub?target=${target}`);
     const res = await worker.fetch(req, env, { waitUntil() {} });
     assert.equal(res.status, 200);
     if (target === 'singbox') checkSingBox(await res.json());

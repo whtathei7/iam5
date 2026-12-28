@@ -12,3 +12,7 @@ iam5-google.token
 /dist/
 .dev.vars
 .env
+
+# 本地私有节点文件和测试依赖。
+node_modules/
+iam5-authorized.yaml
