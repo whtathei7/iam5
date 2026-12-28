@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { register } from 'node:module';
 import test from 'node:test';
 import {
@@ -222,6 +224,8 @@ test('头部轮换只换前排，不把保底换出列表', () => {
 });
 
 test('移动不会被电信挤掉，握手失败的地址不再下发', () => {
+  assert.equal(整理线路选项().probe, false);
+  const 选项 = 整理线路选项({ optProbe: 'yes', optLimit: 12, ipv6: 'yes', v6policy: 'off' });
   const 列表 = [
     { ip: '104.16.1.1', port: 443, isp: '电信', tier: 1, kind: 'v4', latency: 40, speed: 20, region: '', sourced: true },
     { ip: '104.16.1.2', port: 443, isp: '电信', tier: 1, kind: 'v4', latency: 50, speed: 10, region: '', sourced: true },
@@ -357,7 +361,7 @@ test('每个运营商各留一个保底，入口域名紧跟这组地址', () =>
   ], 4).map(项 => 项.name), ['高速01·电信', '移动01', '高速02·电信', '联通01']);
 });
 
-test('握手请求能让 Cloudflare 入口返回 ServerHello', async () => {
+test('握手请求能让 Cloudflare 入口返回 ServerHello', {skip: process.env.IAM5_LIVE_TEST !== '1'}, async () => {
   const 请求 = 构造握手请求('www.cloudflare.com');
   const 结果 = await new Promise((完成, 失败) => {
     const 套接字 = net.connect(443, '104.16.0.1');
@@ -431,11 +435,18 @@ test('同一分钟内的访问次数有上限，下一分钟重新计数', () =>
   assert.equal(允许访问('sub', 现在 + 60000, 10), true);
 });
 
-test('套用脚本可重复执行，工人脚本语法保持有效', () => {
-  execFileSync(process.execPath, ['scripts/apply-route-optimizer.mjs'], { cwd: new URL('..', import.meta.url) });
-  const 一次 = fs.readFileSync(new URL('../_worker.js', import.meta.url));
-  execFileSync(process.execPath, ['scripts/apply-route-optimizer.mjs'], { cwd: new URL('..', import.meta.url) });
-  const 二次 = fs.readFileSync(new URL('../_worker.js', import.meta.url));
+test('套用脚本可重复执行，工人脚本语法保持有效', t => {
+  const cwd = fs.mkdtempSync(join(tmpdir(), 'iam5-patch-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  for (const name of ['scripts', 'src', '_worker.js']) {
+    fs.cpSync(new URL('../' + name, import.meta.url), join(cwd, name), {recursive: true});
+  }
+  const 原始 = fs.readFileSync(join(cwd, '_worker.js'));
+  execFileSync(process.execPath, ['scripts/apply-route-optimizer.mjs'], { cwd });
+  const 一次 = fs.readFileSync(join(cwd, '_worker.js'));
+  assert.ok(一次.equals(原始), '需要重新生成 _worker.js');
+  execFileSync(process.execPath, ['scripts/apply-route-optimizer.mjs'], { cwd });
+  const 二次 = fs.readFileSync(join(cwd, '_worker.js'));
   assert.equal(一次.equals(二次), true);
   assert.match(二次.toString(), /组装线路优化节点/);
   assert.match(二次.toString(), /stable7/);
@@ -448,10 +459,20 @@ test('套用脚本可重复执行，工人脚本语法保持有效', () => {
   assert.doesNotMatch(二次.toString(), /name: "🚄 电信大带宽"/);
   assert.doesNotMatch(二次.toString(), /name: "🧠 Codex智能"/);
   assert.equal(二次.toString().split('/* ROUTE_OPT_START calm */').length, 3);
-  execFileSync(process.execPath, ['--check', '_worker.js'], { cwd: new URL('..', import.meta.url) });
+  execFileSync(process.execPath, ['--check', '_worker.js'], { cwd });
 });
 
-test('订阅请求会走优选、保底前置和缓存', async () => {
+test('订阅请求会走优选、保底前置和缓存', async t => {
+  const 样例 = Array.from({length: 24}, (_, i) => {
+    const ip = '104.18.' + (i + 10) + '.73';
+    return ip + ':443#麒麟优选 | ' + ['电信', '移动', '联通'][i % 3] + ' | ' + ip + ' | 43.06ms | 70.46mb/s';
+  }).join('\n');
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input.url ?? input);
+    if (url.hostname === 'bestcf.pages.dev') return new Response(样例);
+    if (url.hostname === 'cloudflare-dns.com') return Response.json({Status: 0, Answer: []});
+    return new Response(null, {status: 503});
+  });
   register(new URL('./cf-hook.mjs', import.meta.url));
   const 工人 = await import('../_worker.js');
   const 令牌 = '351c9981-04b6-4103-aa4b-864aa9c91469';

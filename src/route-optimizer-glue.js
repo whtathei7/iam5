@@ -3,7 +3,7 @@ let 执行上下文 = null;
 let 线路优化摘要 = 'off';
 let 启用线路优化 = true;
 let 线路优化数量 = 36;
-let 启用线路测活 = true;
+let 启用线路测活 = false;
 let 启用线路均衡 = true;
 let 启用保底前置 = true;
 let 启用优选合并 = false;
@@ -149,7 +149,7 @@ function 读取当前线路选项() {
 
 function 线路缓存键(选项, 自定义摘要) {
   return [
-    'stable7-regions-v1',
+    'stable7-regions-v2',
     允许公共多线源() ? 1 : 0,
     开关值(当前环境.OPT_REGIONAL, true) ? 1 : 0,
     选项.region,
@@ -228,44 +228,6 @@ async function 写入线路缓存(键, 节点, 探测有效, 独占) {
     return 'write';
   } catch (错误) {
     return 'skip';
-  }
-}
-
-async function 拉取优选文本(网址) {
-  const 控制器 = new AbortController();
-  const 定时器 = setTimeout(() => 控制器.abort(), 4000);
-  try {
-    const 响应 = await fetch(网址, {
-      signal: 控制器.signal,
-      // 2026-01-20 的 workerd 仅接受 manual 或 follow。下方丢弃所有非 2xx 响应。
-      redirect: 'manual',
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    const 上限 = 256 * 1024;
-    if (!响应.ok || !响应.body || Number(响应.headers.get('content-length')) > 上限) {
-      await 响应.body?.cancel();
-      return '';
-    }
-    const 读 = 响应.body.getReader();
-    const 解码 = new TextDecoder();
-    let 文本 = '', 字节数 = 0;
-    for (;;) {
-      const { done, value } = await 读.read();
-      if (done) break;
-      字节数 += value.byteLength;
-      if (字节数 > 上限) {
-        await 读.cancel();
-        return '';
-      }
-      文本 += 解码.decode(value, { stream: true });
-    }
-    文本 += 解码.decode();
-    if (!文本 || /<!doctype html|<html/i.test(文本)) return '';
-    return 文本;
-  } catch (错误) {
-    return '';
-  } finally {
-    clearTimeout(定时器);
   }
 }
 
@@ -354,9 +316,10 @@ async function 探测握手(主机, 端口, 超时毫秒) {
 
 async function 测活候选(候选, 选项) {
   if (!选项.probe) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
-  // 只抽查前几名，确认是不是 TLS。超时仍保留原 443，避免一次探测把订阅改成全员 8443 或删空。
-  const 样本 = 挑选测活样本((候选 || []).filter(节点 => 节点 && (节点.pinned || 位于云墙网段(节点.ip))), 8);
-  if (!样本.length) return 应用握手结果(候选, [], 选项, true);
+  // Workers 禁止 TCP 连接 Cloudflare 网段。公共入口由客户端测速，不能把平台拒绝记成节点故障。
+  const 样本 = 挑选测活样本((候选 || []).filter(节点 =>
+    节点?.pinned && 是公网地址(节点.ip) && !位于云墙网段(节点.ip)), 8);
+  if (!样本.length) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
   const 首轮 = await 并发映射(样本, 3, async 节点 => {
     const 端口 = 规范云墙端口(节点.port, !!节点.pinned);
     const 状态 = await 探测握手(节点.ip, 端口, 800);
@@ -495,21 +458,10 @@ async function 拉取远程优选(选项) {
         return 输出;
       }));
     }
-    if (允许公共多线源() && 选项.ipv4) {
-      const 源 = 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt';
-      已调度.add(源);
-      任务.push(async () => 解析多线测速文本(await 拉取优选文本(源)));
-    }
-    if (选项.ipv4 && 开关值(当前环境.OPT_REGIONAL, true)) {
-      const 测速源 = 'https://raw.githubusercontent.com/GuardSkill/CFOpt/main/CMCC_BJ.csv';
-      已调度.add(测速源);
-      任务.push(async () => 解析区域测速表(await 拉取优选文本(测速源)));
-      // 地区名单只提供候选 IP，既不作为反代，也不作为下载速度的证据。
-      for (const 地区 of ['JP', 'DE', 'US', 'SG', 'NL']) {
-        if (!['all', 地区, 地区大洲(地区)].includes(选项.region)) continue;
-        const 源 = 'https://raw.githubusercontent.com/gslege/CloudflareIP/main/' + 地区 + '.txt';
-        已调度.add(源);
-        任务.push(async () => 解析地区候选(await 拉取优选文本(源), 地区, 4));
+    if (选项.ipv4) {
+      for (const 来源 of 公开入口源(选项.region, 允许公共多线源(), 开关值(当前环境.OPT_REGIONAL, true))) {
+        已调度.add(来源.url);
+        任务.push(async () => 来源.parse(await 拉取优选文本(来源.url)));
       }
     }
     for (const 网址 of 选项.pool) {
@@ -643,10 +595,14 @@ function 处理访客边界(请求, 环境 = {}) {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Iam5-Build': 入口版本 }
     });
   }
+  // 只接受这次请求的绑定。缺少密钥时，面板、订阅和两种传输均不可用。
+  const 密钥 = 环境?.u || 环境?.U;
+  if (typeof 密钥 !== 'string' || !是否有效格式(密钥) || /^0{8}-(0{4}-){3}0{12}$/.test(密钥)) {
+    return 安静页面(404);
+  }
   if ((请求.headers.get('Upgrade') || '').toLowerCase() === 'websocket') return null;
   if (请求.method === 'POST') return null;
-  const 环境令牌 = String((环境 && (环境.u || 环境.U)) || '').trim();
-  const 令牌 = (环境令牌 || (typeof 认证令牌 === 'string' ? 认证令牌 : '')).toLowerCase();
+  const 令牌 = 密钥.toLowerCase();
   const 自定义 = String((环境 && (环境.d || 环境.D)) || '').trim().toLowerCase().replace(/^\//, '');
   const 段 = 网址.pathname.split('/').filter(Boolean);
   const 首段 = (段[0] || '').toLowerCase();

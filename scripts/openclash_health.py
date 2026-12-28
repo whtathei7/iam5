@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import http.client
 import json
+import math
 import os
 import re
 import signal
@@ -12,6 +13,9 @@ import stat
 import subprocess
 import sys
 import time
+from collections import Counter, defaultdict
+from email.utils import parsedate_to_datetime
+from itertools import islice, zip_longest
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
@@ -31,6 +35,7 @@ TARGETS = {
                            "/v1internal:loadCodeAssist", "/etc/openclash/iam5-google.token",
                            b'{"metadata":{"ideType":"IDE_UNSPECIFIED","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}'),
 }
+IAM5_POLICIES = {"codex": "iam5-Codex", "antigravity": "iam5-Antigravity"}
 
 
 class CheckError(Exception):
@@ -49,6 +54,27 @@ class Result(NamedTuple):
     ok: bool
     message: str
     retry: bool = False
+    cooldown: int = 0
+    auth_rejected: bool = False
+
+
+def rate_limit_seconds(value):
+    """Accept RFC Retry-After seconds or HTTP-date. Bound missing and extreme values."""
+    value = value.strip() if isinstance(value, str) else ""
+    try:
+        if re.fullmatch(r"[0-9]+", value):
+            delay = int(value) if len(value) <= 10 else 86400
+        else:
+            delay = math.ceil(parsedate_to_datetime(value).timestamp() - time.time())
+    except (TypeError, ValueError, OSError, OverflowError):
+        delay = 0
+    return min(86400, max(900, delay))
+
+
+def file_stamp(path):
+    # Never keep a credential or a credential hash in the watcher.
+    info = os.stat(path, follow_symlinks=False)
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
 
 
 def read_key(path, protected=()):
@@ -131,35 +157,84 @@ class Controller:
                 return
         raise CheckError("当前连接未经过指定策略组，检查规则和控制器连接记录")
 
-    def candidates(self, target, group):
-        # OpenClash uses a named provider. Worker-generated profiles define inline proxies.
-        provider = self.call("/providers/proxies")["providers"].get("codex-local")
-        nodes = ({node["name"]: node for node in provider["proxies"]} if provider is not None
-                 else self.call("/proxies")["proxies"])
+    def candidate_nodes(self, group):
+        # Mihomo's Compatible providers mirror top-level proxies and groups.
+        # Keep true File, HTTP and Inline provider nodes separate from these mirrors.
+        providers = self.call("/providers/proxies")["providers"]
+        sources = defaultdict(list)
+        members = Counter(group["all"])
+        for source, provider in providers.items():
+            if provider.get("vehicleType", "").lower() == "compatible":
+                continue
+            for node in provider.get("proxies", []):
+                name = node.get("name")
+                if name in members:
+                    sources[name].append((source, node))
+
+        # Even an all-provider selector can have a nested group as its current selection.
+        inline = self.call("/proxies")["proxies"]
+        for name, node in inline.items():
+            if name in members and not node.get("provider-name"):
+                sources[name].append((None, node))
+
+        # The current selection may be a chain of groups. Never change a shared subgroup.
+        active = set()
+        name = group["now"]
+        while name and name not in active:
+            active.add(name)
+            name = inline.get(name, {}).get("now")
+
         leaf_types = {"vless", "vmess", "trojan", "http", "socks5", "shadowsocks", "shadowsocksr",
                       "snell", "hysteria", "hysteria2", "tuic", "wireguard", "anytls"}
-        allowed = [name for name in group["all"] if name in nodes and name != group["now"]
-                   and not nodes[name].get("all") and nodes[name].get("type", "").lower() in leaf_types
-                   and name.upper() not in {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}]
+        buckets = defaultdict(list)
+        for name, count in members.items():
+            # PUT /proxies/{group} accepts only a name, so a collision cannot be resolved safely.
+            if count != 1 or name in active or len(sources[name]) != 1:
+                continue
+            source, node = sources[name][0]
+            if (node.get("all") or node.get("type", "").lower() not in leaf_types
+                    or name.upper() in {"", ".", "..", "DIRECT", "REJECT", "REJECT-DROP",
+                                        "GLOBAL", "PASS", "PASS-RULE", "COMPATIBLE"}
+                    or source in {"", ".", ".."}):
+                continue
+            buckets[source].append((source, name, node))
+        # Interleave by provider before spending the three-probe budget.
+        for row in zip_longest(*buckets.values()):
+            yield from (entry for entry in row if entry is not None)
+
+    def candidates(self, target, group):
         # A HEAD probe can return 405/404 for the POST-only Cloud Code endpoint.
         # Use this only for preselection. The final check uses the real method over verified TLS.
-        query = urlencode({"timeout": 4000, "url": "https://" + target.host + target.path,
+        url = "https://" + target.host + target.path
+        query = urlencode({"timeout": 4000, "url": url,
                            "expected": "200-299/401/404/405"})
-        for name in allowed[:8]:
+        for source, name, node in islice(self.candidate_nodes(group), 3):
             escaped = quote(name, safe="")
-            path = (f"/providers/proxies/codex-local/{escaped}/healthcheck" if provider is not None
-                    else f"/proxies/{escaped}/delay")
+            if source is not None:
+                path = f"/providers/proxies/{quote(source, safe='')}/{escaped}"
+                operation = "/healthcheck"
+            else:
+                path, operation = f"/proxies/{escaped}", "/delay"
             try:
-                result = self.call(path + "?" + query)
+                result = self.call(path + operation + "?" + query)
+                if result.get("delay", 0) <= 0:
+                    continue
+                # A positive delay can still mean an unexpected HTTP status.
+                if "extra" in node and self.call(path).get("extra", {}).get(url, {}).get("alive") is False:
+                    continue
             except CheckError:
                 continue
-            if result.get("delay", 0) > 0:
-                yield name
+            yield name
 
 
-def classify(status, authenticated):
+def classify(status, authenticated, retry_after=None):
     if status == 401 and not authenticated:
         return Result(True, "HTTP 401，端点可达，未验证身份")
+    if status == 429:
+        return Result(False, "HTTP 429，已限流，不切换", cooldown=rate_limit_seconds(retry_after))
+    if status in (401, 403, 451):
+        return Result(False, f"HTTP {status}，身份或访问策略拒绝，不切换",
+                      cooldown=3600, auth_rejected=authenticated)
     if status == 408 or 500 <= status < 600:
         return Result(False, f"HTTP {status}，服务暂不可用", True)
     if 200 <= status < 300:
@@ -201,7 +276,7 @@ def probe(controller, target, key):
             headers["Authorization"] = "Bearer " + key
         conn.request("POST" if target.body else "GET", target.path, target.body, headers)
         res = conn.getresponse()
-        result = classify(res.status, bool(key))
+        result = classify(res.status, bool(key), res.getheader("Retry-After") if res.status == 429 else None)
         if 200 <= res.status < 300 and key:
             try:
                 raw = res.read(1024 * 1024 + 1)
@@ -218,25 +293,31 @@ def probe(controller, target, key):
     except (OSError, http.client.HTTPException) as error:
         denied = re.search(r"Tunnel connection failed: (4\d\d)", str(error))
         if denied and denied.group(1) != "408":
-            return Result(False, "本地代理拒绝 CONNECT，不切换")
+            return Result(False, "本地代理拒绝 CONNECT，不切换", cooldown=900)
         return Result(False, "连接失败或超时", True)
     finally:
         conn.close()
 
 
 def verify(controller, target, key, failover):
+    return verify_result(controller, target, key, failover).ok
+
+
+def verify_result(controller, target, key, failover, probe_fn=None):
+    if probe_fn is None:
+        probe_fn = probe
     policy = target.policy
     group = controller.group(policy)
     original = group["now"]
-    result = probe(controller, target, key)
+    result = probe_fn(controller, target, key)
     print(policy, result.message, flush=True)
     if not failover or not result.retry or original.upper() in {"DIRECT", "🎯 全球直连"}:
-        return result.ok
+        return result
     # Confirm the outage first. An auto group may have recovered on its own.
-    result = probe(controller, target, key)
+    result = probe_fn(controller, target, key)
     if not result.retry:
         print(policy, "复测", result.message, flush=True)
-        return result.ok
+        return result
 
     for name in controller.candidates(target, group):
         if controller.group(policy)["now"] != original:
@@ -244,18 +325,18 @@ def verify(controller, target, key, failover):
         keep = False
         try:
             controller.select(policy, name)
-            result = probe(controller, target, key)
+            result = probe_fn(controller, target, key)
             if result.ok:
-                result = probe(controller, target, key)
+                result = probe_fn(controller, target, key)
             if result.ok:
                 if controller.group(policy)["now"] != name:
                     raise CheckError("复测时策略已变更")
                 keep = True
                 print(policy, "已切换候选并复测通过", result.message, flush=True)
-                return True
+                return result
             print(policy, "候选未通过", result.message, flush=True)
             if not result.retry:
-                return False
+                return result
         finally:
             if not keep:
                 try:
@@ -267,10 +348,10 @@ def verify(controller, target, key, failover):
                 except CheckError:
                     raise CheckError("未能确认回滚，请立即核对当前策略") from None
     print(policy, "未找到健康候选，保留原策略", flush=True)
-    return False
+    return result
 
 
-def run(args):
+def run(args, pauses=None):
     try:
         controller = Controller(args.controller_port, args.controller_password_file, args.credentials_dir)
     except FileNotFoundError:
@@ -282,12 +363,32 @@ def run(args):
         try:
             if service == "codex" and args.codex_client_version:
                 target = args.codex_client_version
+            if getattr(args, "iam5", False):
+                target = target._replace(policy=IAM5_POLICIES[service])
             path = os.path.join(args.credentials_dir, os.path.basename(target.secret))
+            stamp = file_stamp(path) if args.authenticated and pauses is not None else None
+            if pauses is not None and service in pauses:
+                deadline, rejected = pauses[service]
+                if time.monotonic() < deadline or (rejected is not None and rejected == stamp):
+                    passed = False
+                    continue
+                del pauses[service]
             key = read_key(path) if args.authenticated else None
-            if not verify(controller, target, key, args.failover):
+            result = verify_result(controller, target, key, args.failover)
+            if not result.ok:
                 passed = False
+            if pauses is not None:
+                if result.auth_rejected:
+                    pauses[service] = (0, stamp)
+                    print(target.policy, "暂停检查，等待凭据文件更新或重启", flush=True)
+                elif result.cooldown:
+                    pauses[service] = (time.monotonic() + result.cooldown, None)
+                    print(target.policy, f"暂停检查至少 {result.cooldown} 秒", flush=True)
         except CheckError as error:
             print(target.policy, error, file=sys.stderr)
+            passed = False
+        except Exception:
+            print(target.policy, "检查失败，请检查本机凭据文件和策略配置", file=sys.stderr)
             passed = False
     return passed
 
@@ -295,6 +396,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description="通过 OpenClash 当前策略验证 Codex 和 Antigravity 的 API 端点")
     parser.add_argument("--service", choices=["codex", "antigravity", "all"], default="all")
+    parser.add_argument("--iam5", action="store_true", help="使用 iam5-Codex 和 iam5-Antigravity 选择组")
     parser.add_argument("--controller-port", type=int, help="本机 Mihomo 控制器端口，指定后不读取 UCI")
     parser.add_argument("--controller-password-file", help="本机控制器密码文件的路径，权限 0600")
     mode = parser.add_mutually_exclusive_group()
@@ -313,9 +415,10 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise CheckError("检测任务已在运行") from None
+        pauses = {} if args.watch is not None else None
         while True:
             try:
-                passed = run(args)
+                passed = run(args, pauses)
             except CheckError as error:
                 print(error, file=sys.stderr)
                 passed = False

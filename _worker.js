@@ -10,7 +10,9 @@ function 解码64(文本) {
   for (let 索引 = 0; 索引 < 二进制.length; 索引++) 字节[索引] = 二进制.charCodeAt(索引);
   return 基础64文本解码器.decode(字节);
 }
-let 认证令牌 = '351c9981-04b6-4103-aa4b-864aa9c91469';
+/* ROUTE_OPT_START credential */
+let 认证令牌 = '';
+/* ROUTE_OPT_END credential */
 let 回退地址 = '';
 let 代理5配置 = '';
 let 自定义优选地址列表 = [];
@@ -89,7 +91,7 @@ const 配置默认值 = {
   jk: 'no',
   opt: 'yes',
   optLimit: '36',
-  optProbe: 'yes',
+  optProbe: 'no',
   optBalance: 'no',
   optAnchor: 'yes',
   optMerge: 'no',
@@ -677,7 +679,9 @@ async fetch(请求735, 本地值734, 本地值733) {
         }
       }
       await 处理值键值值(本地值734);
-      认证令牌 = (本地值734.u || 本地值734.U || 认证令牌).toLowerCase();
+/* ROUTE_OPT_START credential-binding */
+      认证令牌 = (本地值734.u || 本地值734.U).toLowerCase();
+/* ROUTE_OPT_END credential-binding */
       const 值路径 = (本地值734.d || 本地值734.D || 认证令牌).toLowerCase();
       const 本地值726 = 获取配置值('p', 本地值734.p || 本地值734.P);
       let 值自定义地址 = false;
@@ -3315,6 +3319,29 @@ const 主力优选源 = [
   { url: 'https://bestcf.pages.dev/cfyes/ipv4.txt', isps: ['电信', '移动', '联通'], taggedOnly: true, relay: false, maxLines: 40, limits: { 电信: 6, 移动: 6, 联通: 2 } },
   { url: 'https://bestcf.pages.dev/vvhan/ipv4.txt', isps: ['电信', '移动'], taggedOnly: true, relay: false, maxLines: 80, limits: { 电信: 12, 移动: 12 } }
 ];
+// 只有固定的公开名单可作为本机导出源。按地区发布的 IP 没有测速依据。
+function 公开入口源(地区 = 'all', 多线 = true, 区域 = true) {
+  const 列表 = [];
+  if (多线) 列表.push({
+    url: 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt',
+    parse: 解析多线测速文本
+  });
+  if (区域) {
+    列表.push({
+      url: 'https://raw.githubusercontent.com/GuardSkill/CFOpt/main/CMCC_BJ.csv',
+      parse: 解析区域测速表
+    });
+    for (const 代码 of ['JP', 'DE', 'US', 'SG', 'NL']) {
+      if (!['all', 代码, 地区大洲(代码)].includes(地区)) continue;
+      列表.push({
+        url: 'https://raw.githubusercontent.com/gslege/CloudflareIP/main/' + 代码 + '.txt',
+        parse: 文本 => 解析地区候选(文本, 代码, 4)
+      });
+    }
+  }
+  return 列表;
+}
+
 const 优选域名源 = 'https://bestcf.pages.dev/domain/all.txt';
 const 六版优选源 = 'https://bestcf.pages.dev/cfyes/ipv6.txt';
 const 运营商顺序 = ['电信', '移动', '联通', '多线', '中转', '其他'];
@@ -3511,7 +3538,7 @@ function 整理线路选项(输入 = {}) {
   return {
     enabled: 开关值(输入.opt, true),
     limit: 整理数量(输入.optLimit, 36),
-    probe: 开关值(输入.optProbe, true),
+    probe: 开关值(输入.optProbe, false),
     balance: 开关值(输入.optBalance, false),
     anchor: 开关值(输入.optAnchor, true),
     merge: 开关值(输入.optMerge, false),
@@ -4672,6 +4699,45 @@ function 允许访问(种类, 现在, 上限 = 10, 窗口毫秒 = 60000) {
   return 次数 <= 上限;
 }
 
+// Worker 和本机导出使用相同的超时、重定向与大小限制。
+async function 拉取优选文本(网址) {
+  const 控制器 = new AbortController();
+  const 定时器 = setTimeout(() => 控制器.abort(), 4000);
+  try {
+    const 响应 = await fetch(网址, {
+      signal: 控制器.signal,
+      // 2026-01-20 的 workerd 仅接受 manual 或 follow。下方丢弃所有非 2xx 响应。
+      redirect: 'manual',
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    const 上限 = 256 * 1024;
+    if (!响应.ok || !响应.body || Number(响应.headers.get('content-length')) > 上限) {
+      await 响应.body?.cancel();
+      return '';
+    }
+    const 读 = 响应.body.getReader();
+    const 解码 = new TextDecoder();
+    let 文本 = '', 字节数 = 0;
+    for (;;) {
+      const { done, value } = await 读.read();
+      if (done) break;
+      字节数 += value.byteLength;
+      if (字节数 > 上限) {
+        await 读.cancel();
+        return '';
+      }
+      文本 += 解码.decode(value, { stream: true });
+    }
+    文本 += 解码.decode();
+    if (!文本 || /<!doctype html|<html/i.test(文本)) return '';
+    return 文本;
+  } catch (错误) {
+    return '';
+  } finally {
+    clearTimeout(定时器);
+  }
+}
+
 // 仅接受运维端配置的反代域名。这里不解析订阅、URL、用户信息或客户端参数。
 function 解析反代池(配置) {
   const 项目 = new Map();
@@ -4783,7 +4849,7 @@ let 执行上下文 = null;
 let 线路优化摘要 = 'off';
 let 启用线路优化 = true;
 let 线路优化数量 = 36;
-let 启用线路测活 = true;
+let 启用线路测活 = false;
 let 启用线路均衡 = true;
 let 启用保底前置 = true;
 let 启用优选合并 = false;
@@ -4800,7 +4866,7 @@ let 线路入口域名 = '';
 let 线路ECH配置 = '';
 let 线路ECH状态 = 'dns';
 let 线路ECH缓存 = { domain: '', value: '', at: 0 };
-const 入口版本 = '8862eee7d2312654';
+const 入口版本 = '44e38e4058a5fee7';
 const 应用探测 = [
   { name: 'Codex API', url: 'https://api.openai.com/v1/models' },
   { name: 'Antigravity API', url: 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist' }
@@ -4929,7 +4995,7 @@ function 读取当前线路选项() {
 
 function 线路缓存键(选项, 自定义摘要) {
   return [
-    'stable7-regions-v1',
+    'stable7-regions-v2',
     允许公共多线源() ? 1 : 0,
     开关值(当前环境.OPT_REGIONAL, true) ? 1 : 0,
     选项.region,
@@ -5008,44 +5074,6 @@ async function 写入线路缓存(键, 节点, 探测有效, 独占) {
     return 'write';
   } catch (错误) {
     return 'skip';
-  }
-}
-
-async function 拉取优选文本(网址) {
-  const 控制器 = new AbortController();
-  const 定时器 = setTimeout(() => 控制器.abort(), 4000);
-  try {
-    const 响应 = await fetch(网址, {
-      signal: 控制器.signal,
-      // 2026-01-20 的 workerd 仅接受 manual 或 follow。下方丢弃所有非 2xx 响应。
-      redirect: 'manual',
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    const 上限 = 256 * 1024;
-    if (!响应.ok || !响应.body || Number(响应.headers.get('content-length')) > 上限) {
-      await 响应.body?.cancel();
-      return '';
-    }
-    const 读 = 响应.body.getReader();
-    const 解码 = new TextDecoder();
-    let 文本 = '', 字节数 = 0;
-    for (;;) {
-      const { done, value } = await 读.read();
-      if (done) break;
-      字节数 += value.byteLength;
-      if (字节数 > 上限) {
-        await 读.cancel();
-        return '';
-      }
-      文本 += 解码.decode(value, { stream: true });
-    }
-    文本 += 解码.decode();
-    if (!文本 || /<!doctype html|<html/i.test(文本)) return '';
-    return 文本;
-  } catch (错误) {
-    return '';
-  } finally {
-    clearTimeout(定时器);
   }
 }
 
@@ -5134,9 +5162,10 @@ async function 探测握手(主机, 端口, 超时毫秒) {
 
 async function 测活候选(候选, 选项) {
   if (!选项.probe) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
-  // 只抽查前几名，确认是不是 TLS。超时仍保留原 443，避免一次探测把订阅改成全员 8443 或删空。
-  const 样本 = 挑选测活样本((候选 || []).filter(节点 => 节点 && (节点.pinned || 位于云墙网段(节点.ip))), 8);
-  if (!样本.length) return 应用握手结果(候选, [], 选项, true);
+  // Workers 禁止 TCP 连接 Cloudflare 网段。公共入口由客户端测速，不能把平台拒绝记成节点故障。
+  const 样本 = 挑选测活样本((候选 || []).filter(节点 =>
+    节点?.pinned && 是公网地址(节点.ip) && !位于云墙网段(节点.ip)), 8);
+  if (!样本.length) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
   const 首轮 = await 并发映射(样本, 3, async 节点 => {
     const 端口 = 规范云墙端口(节点.port, !!节点.pinned);
     const 状态 = await 探测握手(节点.ip, 端口, 800);
@@ -5275,21 +5304,10 @@ async function 拉取远程优选(选项) {
         return 输出;
       }));
     }
-    if (允许公共多线源() && 选项.ipv4) {
-      const 源 = 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt';
-      已调度.add(源);
-      任务.push(async () => 解析多线测速文本(await 拉取优选文本(源)));
-    }
-    if (选项.ipv4 && 开关值(当前环境.OPT_REGIONAL, true)) {
-      const 测速源 = 'https://raw.githubusercontent.com/GuardSkill/CFOpt/main/CMCC_BJ.csv';
-      已调度.add(测速源);
-      任务.push(async () => 解析区域测速表(await 拉取优选文本(测速源)));
-      // 地区名单只提供候选 IP，既不作为反代，也不作为下载速度的证据。
-      for (const 地区 of ['JP', 'DE', 'US', 'SG', 'NL']) {
-        if (!['all', 地区, 地区大洲(地区)].includes(选项.region)) continue;
-        const 源 = 'https://raw.githubusercontent.com/gslege/CloudflareIP/main/' + 地区 + '.txt';
-        已调度.add(源);
-        任务.push(async () => 解析地区候选(await 拉取优选文本(源), 地区, 4));
+    if (选项.ipv4) {
+      for (const 来源 of 公开入口源(选项.region, 允许公共多线源(), 开关值(当前环境.OPT_REGIONAL, true))) {
+        已调度.add(来源.url);
+        任务.push(async () => 来源.parse(await 拉取优选文本(来源.url)));
       }
     }
     for (const 网址 of 选项.pool) {
@@ -5423,10 +5441,14 @@ function 处理访客边界(请求, 环境 = {}) {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Iam5-Build': 入口版本 }
     });
   }
+  // 只接受这次请求的绑定。缺少密钥时，面板、订阅和两种传输均不可用。
+  const 密钥 = 环境?.u || 环境?.U;
+  if (typeof 密钥 !== 'string' || !是否有效格式(密钥) || /^0{8}-(0{4}-){3}0{12}$/.test(密钥)) {
+    return 安静页面(404);
+  }
   if ((请求.headers.get('Upgrade') || '').toLowerCase() === 'websocket') return null;
   if (请求.method === 'POST') return null;
-  const 环境令牌 = String((环境 && (环境.u || 环境.U)) || '').trim();
-  const 令牌 = (环境令牌 || (typeof 认证令牌 === 'string' ? 认证令牌 : '')).toLowerCase();
+  const 令牌 = 密钥.toLowerCase();
   const 自定义 = String((环境 && (环境.d || 环境.D)) || '').trim().toLowerCase().replace(/^\//, '');
   const 段 = 网址.pathname.split('/').filter(Boolean);
   const 首段 = (段[0] || '').toLowerCase();
@@ -5975,13 +5997,9 @@ async function 获取值地址列表() {
     const 时间戳434 = String(Date.now());
     const 内层摘要434 = await 计算值摘要(解码64('RGRsVHh0TjBzVU91'));
     const 请求密钥434 = await 计算值摘要(内层摘要434 + 解码64('NzBjbG91ZGZsYXJlYXBpa2V5') + 时间戳434);
-    const 响应434 = await fetch(`${解码64('aHR0cHM6Ly9hcGkudW91aW4uY29tL2luZGV4LnBocC9pbmRleC9DbG91ZGZsYXJl')}?key=${请求密钥434}&time=${时间戳434}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0'
-      }
-    });
-    if (!响应434.ok) return [];
-    const 数据434 = await 响应434.json();
+/* ROUTE_OPT_START legacy-feed */
+    const 数据434 = JSON.parse(await 拉取优选文本(`${解码64('aHR0cHM6Ly9hcGkudW91aW4uY29tL2luZGV4LnBocC9pbmRleC9DbG91ZGZsYXJl')}?key=${请求密钥434}&time=${时间戳434}`));
+/* ROUTE_OPT_END legacy-feed */
     const 分组集合434 = 数据434 && 数据434.data;
     if (!分组集合434) return [];
     const 结果列表433 = [];
@@ -8741,8 +8759,8 @@ input[type="checkbox"] {
                                         <span>最快节点前置</span>
                                     </label>
                                     <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optProbe" checked style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>下发前测活</span>
+                                        <input type="checkbox" id="optProbe" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
+                                        <span>检测自有公网 IP（不含 Cloudflare）</span>
                                     </label>
                                     <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
                                         <input type="checkbox" id="optBalance" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
@@ -8788,7 +8806,7 @@ input[type="checkbox"] {
                                     <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
                                     <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信@AS、#移动@EU 或 #多线@NA 等" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
                                 </div>
-                                <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">优选结果超过 10 分钟会在后台更新，6 小时内仍先用上一份。明确拒绝 TLS 的地址、连续失败和 Cloudflare 网段以外的地址不会出现在订阅里。探测超时仍保留原 443。</small>
+                                <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">订阅请求会触发超过 10 分钟的缓存更新，6 小时内可先用上一份。公共名单只提供 Cloudflare 入口，实际连通性请用客户端测试。仅为已获授权的自定义 IP 开启检测。</small>
                             </div>
                         </div>
                                 <label style="display: block; margin-bottom: 8px; color: #00f0ff; font-weight: bold; text-shadow: 0 0 3px #00f0ff;">优选IP筛选设置</label>
@@ -9706,7 +9724,7 @@ function 应用配置到界面(配置) {
   写入开关值('ipv6Enabled', 配置.ipv6, false);
   写入开关值('optEnabled', 配置.opt, true);
   写入开关值('optAnchor', 配置.optAnchor, true);
-  写入开关值('optProbe', 配置.optProbe, true);
+  写入开关值('optProbe', 配置.optProbe, false);
   写入开关值('optBalance', 配置.optBalance, false);
   写入开关值('optMerge', 配置.optMerge, false);
   写入字段值('optLimit', 配置.optLimit || '36');
@@ -9768,7 +9786,7 @@ function 收集界面配置() {
     ispTelecom: 读取开关值('ispTelecom', true),
     opt: 读取开关值('optEnabled', true),
     optAnchor: 读取开关值('optAnchor', true),
-    optProbe: 读取开关值('optProbe', true),
+    optProbe: 读取开关值('optProbe', false),
     optBalance: 读取开关值('optBalance', false),
     optMerge: 读取开关值('optMerge', false),
     optLimit: 读取字段值('optLimit') || '36',

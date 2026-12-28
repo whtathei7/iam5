@@ -1,5 +1,6 @@
 mixed-port: 7890
-allow-lan: true
+allow-lan: false
+bind-address: 127.0.0.1
 mode: rule
 log-level: info
 ipv6: false
@@ -21,7 +22,7 @@ geox-url:
 
 dns:
   enable: true
-  listen: 0.0.0.0:1053
+  listen: 127.0.0.1:1053
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
@@ -46,14 +47,14 @@ dns:
 proxy-providers:
   codex-local:
     type: http
-    url: "__PROVIDER_URL__"
+    url: "http://127.0.0.1:8199/sub/all.yaml"
     path: ./proxy_provider/codex-local.yaml
-    interval: 21600
+    interval: 43200
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
       expected-status: 204
-      interval: 21600
+      interval: 43200
       lazy: true
 
 proxy-groups:
@@ -63,7 +64,7 @@ proxy-groups:
       - codex-local
     url: https://www.gstatic.com/generate_204
     expected-status: 204
-    interval: 600
+    interval: 3600
     tolerance: 50
     lazy: true
   # 这里仅作 HEAD 连通性预检。鉴权和功能检测由本机脚本完成。
@@ -73,7 +74,7 @@ proxy-groups:
       - codex-local
     url: https://api.openai.com/v1/models
     expected-status: "200-299/400-499"
-    interval: 900
+    interval: 3600
     lazy: true
   - name: "🛰 Antigravity 测速"
     type: fallback
@@ -81,7 +82,7 @@ proxy-groups:
       - codex-local
     url: https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist
     expected-status: "200-299/400-499"
-    interval: 900
+    interval: 3600
     lazy: true
   - name: "🤖 OpenAI"
     type: select

@@ -23,6 +23,29 @@ export const 主力优选源 = [
   { url: 'https://bestcf.pages.dev/cfyes/ipv4.txt', isps: ['电信', '移动', '联通'], taggedOnly: true, relay: false, maxLines: 40, limits: { 电信: 6, 移动: 6, 联通: 2 } },
   { url: 'https://bestcf.pages.dev/vvhan/ipv4.txt', isps: ['电信', '移动'], taggedOnly: true, relay: false, maxLines: 80, limits: { 电信: 12, 移动: 12 } }
 ];
+// 只有固定的公开名单可作为本机导出源。按地区发布的 IP 没有测速依据。
+export function 公开入口源(地区 = 'all', 多线 = true, 区域 = true) {
+  const 列表 = [];
+  if (多线) 列表.push({
+    url: 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt',
+    parse: 解析多线测速文本
+  });
+  if (区域) {
+    列表.push({
+      url: 'https://raw.githubusercontent.com/GuardSkill/CFOpt/main/CMCC_BJ.csv',
+      parse: 解析区域测速表
+    });
+    for (const 代码 of ['JP', 'DE', 'US', 'SG', 'NL']) {
+      if (!['all', 代码, 地区大洲(代码)].includes(地区)) continue;
+      列表.push({
+        url: 'https://raw.githubusercontent.com/gslege/CloudflareIP/main/' + 代码 + '.txt',
+        parse: 文本 => 解析地区候选(文本, 代码, 4)
+      });
+    }
+  }
+  return 列表;
+}
+
 export const 优选域名源 = 'https://bestcf.pages.dev/domain/all.txt';
 export const 六版优选源 = 'https://bestcf.pages.dev/cfyes/ipv6.txt';
 export const 运营商顺序 = ['电信', '移动', '联通', '多线', '中转', '其他'];
@@ -219,7 +242,7 @@ export function 整理线路选项(输入 = {}) {
   return {
     enabled: 开关值(输入.opt, true),
     limit: 整理数量(输入.optLimit, 36),
-    probe: 开关值(输入.optProbe, true),
+    probe: 开关值(输入.optProbe, false),
     balance: 开关值(输入.optBalance, false),
     anchor: 开关值(输入.optAnchor, true),
     merge: 开关值(输入.optMerge, false),

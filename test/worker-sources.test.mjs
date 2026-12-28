@@ -33,11 +33,13 @@ test('多线源在其余源重定向时仍可下发并缓存，遵守 workerd �
     }
     return new Response('104.19.1.1:443#电信 | 90MB/s', {status: 302, headers: {Location: 'https://other.example.org/'}});
   });
-  const env = {u: crypto.randomUUID(), OPT_PROBE: 'no', ECH_REQUIRED: 'no'};
+  // 即使旧面板显式启用测活，Cloudflare 网段也不发起 TCP 连接。
+  const env = {u: crypto.randomUUID(), OPT_PROBE: 'yes', ECH_REQUIRED: 'no'};
   const get = () => worker.fetch(new Request('https://example.org/' + env.u + '/sub'), env, {});
   const first = await get();
   assert.equal(first.status, 200);
   assert.match(first.headers.get('X-Opt'), /;selected=12;/);
+  assert.match(first.headers.get('X-Opt'), /;edge_ok=0;edge_tested=0;.*;user_ok=unknown;/);
   const lines = Buffer.from(await first.text(), 'base64').toString('utf8').trim().split('\n');
   assert.equal(lines.filter(line => new URL(line).hostname.startsWith('104.18.')).length, 12);
   assert.ok(!lines.some(line => new URL(line).hostname === '104.19.1.1'));
@@ -91,4 +93,43 @@ test('区域直链去重后进入三地候选，两个 API 组各自覆盖三地
   const disabled = await request(env.u + '/sub?target=clash');
   assert.equal(seen.length,0);
   assert.doesNotMatch(await disabled.text(), /104\.18\.10[0-4]\./);
+});
+
+test('只有环境绑定可启用订阅，缺少或错误的密钥不继承上个请求，也不接受 POST 和 WS', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(null, {status: 503}));
+  const id = crypto.randomUUID();
+  const request = (path, env, init) => worker.fetch(new Request('https://example.org/' + path, init), env, {});
+  assert.equal((await request(id + '/region', {U: id})).status, 200);
+  for (const env of [{}, {D:'custom'}, {u:'invalid'}, {U:'00000000-0000-0000-0000-000000000000'}]) {
+    for (const [path, init] of [
+      [id + '/sub'], ['custom/sub'], [''], [id + '/region'], ['submit', {method:'POST'}],
+      ['stream', {headers:{Upgrade:'websocket'}}]
+    ]) {
+      const res = await request(path, env, init);
+      assert.equal(res.status, 404);
+      assert.ok(!(await res.text()).includes(id));
+    }
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('候选不足时旧测速源也拒绝跟随重定向，保留已解析的地区入口', async t => {
+  // Node WebCrypto 不支持旧源所用的 MD5。此处只模拟 workerd 的接口，检查请求选项。
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, 'digest', async (name, data) =>
+    name === 'MD5' ? new ArrayBuffer(16) : digest(name, data));
+  const legacy = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith('/JP.txt')) return new Response('104.18.91.9#jp 【日本】 JP');
+    if (url.searchParams.has('time')) legacy.push(init);
+    return new Response(null, {status:302, headers:{Location:'https://other.example.org/'}});
+  });
+  const env = {U: crypto.randomUUID(), OPT_REGION:'JP', OPT_PROBE:'no', ECH_REQUIRED:'no'};
+  const res = await worker.fetch(new Request('https://example.org/' + env.U + '/sub?target=clash'), env, {});
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /104\.18\.91\.9/);
+  assert.equal(legacy.length, 1);
+  assert.equal(legacy[0].redirect, 'manual');
+  assert.ok(legacy[0].signal instanceof AbortSignal);
 });

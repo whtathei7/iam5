@@ -1,27 +1,40 @@
-# iam5 线路优化
+# iam5 线路优选与订阅
 
-默认合并 BestCF 和多线测速结果，自动筛选的 IP 只采用 Cloudflare 网段。Clash、Surge、Loon、Quantumult X 和 sing-box 订阅都带「⚡ 自动选择」，默认按延迟挑当前最快的节点。从 cfnew 同步新版本后，工作流会重新套用这套补丁。
+iam5 从公开测速结果筛选 Cloudflare 入口 IP。启用服务后，Worker 把入口与自己的域名、协议和私有凭据组合成订阅，支持 Clash/Mihomo、sing-box、Surge、Loon、Quantumult X 等客户端。多条入口可以共享同一个后端。公开 IP 清单本身不能用于登录，也不提供独立的免费代理账号。
 
-> **⚠️ 重要：部署后请将兼容日期设置为 `2026-01-20`**
->
-> **Pages 部署：**
-> 1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)
-> 2. 进入 **Workers 和 Pages** → 选择你的 Pages 项目
-> 3. 点击 **设置** → **运行时**
-> 4. 找到 **兼容性日期**，选择 `2026-01-20`，点击 **保存**
-> 5. 返回 **部署** → 对最新一次部署点 **重试部署**，让新日期生效
->
-> **Worker 部署：**
-> 1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)
-> 2. 进入 **Workers 和 Pages** → 选择你的 Worker
-> 3. 点击 **设置** → **运行时**
-> 4. 找到 **兼容性日期**，选择 `2026-01-20`，点击 **保存**
->
-> 这个设置只用改一次，之后每 6 小时的自动同步不会动它。
+**项目被停用期间请勿部署。** 按控制台通知联系 [Cloudflare 复核团队](mailto:abusereply@cloudflare.com)，核实允许的用途。恢复本地源码不会解除封禁。请勿通过复制到其他项目、切换账号等方式规避平台处置。
 
-## 新版配置与验收
+## 在本机获取公开候选
 
-部署后刷新客户端订阅。Cloudflare 的兼容日期、KV 绑定和现有环境变量继续在控制台管理。生产环境应设置自己生成的私密 `U`（UUID），不要沿用源码里的示例值。以下设置都可选。
+使用 Node.js 24，在仓库根目录运行。无需 Cloudflare 账号、订阅或 API 密钥。
+
+```sh
+node scripts/export-candidates.mjs > candidates.csv
+node scripts/export-candidates.mjs --region AS > asia.csv
+```
+
+可选地区为 `AS`、`EU`、`NA`。导出命令只读取下表中的 GitHub 公开文件，使用与 Worker 相同的解析器、地区筛选和去重规则，不访问候选地址。若环境要求出站 HTTP 代理，Node.js 可加 `--use-env-proxy` 使用系统设置。分地区运行时先过滤地区再应用数量上限，多线中缺少速度数据的候选每次最多保留 12 条，因此分区合计可能多于默认清单。无符合条件的记录时返回非零状态。定期运行时建议先输出到临时文件，成功后再替换旧清单。
+
+速度和延迟来自发布者，留空表示仅有地区资料。所有记录的 `client_connectivity` 都标为 `unverified`。CSV 只供筛选，不能导入为 OpenClash 订阅。可用 `node scripts/summarize-regions.mjs result.csv` 汇总本地 CloudflareSpeedTest 原始记录。
+
+## 本地验证
+
+```sh
+node --check _worker.js
+node scripts/build-worker.mjs
+node --test test/*.test.mjs
+python3 -B -m unittest discover -s test -p 'test_*.py'
+```
+
+`_worker.js` 为完整入口。更新线路源码后运行 `node scripts/apply-route-optimizer.mjs` 重新生成，再执行上面的验证。构建会检查内容标识，只将入口文件复制到 `dist/`。默认测试使用本地样例，跳过一项真实 TCP 连接测试。GitHub Actions 仅读取仓库并运行测试，不自动覆盖上游源码或提交到 main。线上已有工作流的状态取决于 GitHub 中实际生效的版本。
+
+## 订阅和配置
+
+仅在平台确认允许使用、已有服务可正常运行后启用。测试使用兼容日期 `2026-01-20`，Pages 构建命令为 `node scripts/build-worker.mjs`，输出目录为 `dist`。不要将整个仓库作为静态资源发布。
+
+- 使用私密环境变量 `U` 或 `u` 设置随机生成的小写 UUID，撤销旧凭据。缺少有效 UUID 时，面板、订阅和代理传输都关闭，公开的 `/robots.txt` 仍可核对版本。
+- 默认面板路径为 `/<UUID>`。Clash/Mihomo 订阅路径为 `/<UUID>/sub?target=clash`，sing-box 使用 `/<UUID>/sub?target=singbox`。设置了自定义路径时，使用相应私有路径。订阅和导出的配置含凭据，请勿公开或提交到仓库。
+- 有 KV 绑定时可以持久化配置和入口缓存。默认在订阅请求时刷新名单，无需额外的代码同步任务。
 
 ### 三地入口与测速数据
 
@@ -55,7 +68,7 @@ us.example.org:8443#US
 
 ### Codex 与 Antigravity 健康检查
 
-刷新订阅并确认 `🤖 OpenAI`、`🪐 Antigravity` 选择各自的 API 组。已有手动选择可能仍被客户端保存。Clash/Mihomo 默认对每个服务最多 8 个节点执行 HEAD 预检，使用时每 600 秒自动回退。独立 OpenClash 模板每 900 秒预检，已安装的路由器需要重新加载模板。HEAD 允许 2xx 和 4xx，因为未登录或仅支持 POST 的 API 也可能返回 401、404、405。sing-box 用各自的 URLTest 检测传输。Surge、Loon、Quantumult X 保留分组及通用测速，Surge 需启用 Trojan。Google 共享登录域名的分流也影响其他 Google 应用。
+刷新订阅并确认 `🤖 OpenAI`、`🪐 Antigravity` 选择各自的 API 组。已有手动选择可能仍被客户端保存。Clash/Mihomo 默认对每个服务最多 8 个节点执行 HEAD 预检，使用时每 600 秒自动回退。独立 OpenClash 模板按需每 3600 秒预检，已安装的路由器需要重新加载模板。HEAD 允许 2xx 和 4xx，因为未登录或仅支持 POST 的 API 也可能返回 401、404、405。sing-box 用各自的 URLTest 检测传输。Surge、Loon、Quantumult X 保留分组及通用测速，Surge 需启用 Trojan。Google 共享登录域名的分流也影响其他 Google 应用。
 
 要检查实际 GET 和 POST，请在运行 Mihomo 的 Linux 或 OpenWrt 主机上使用下列脚本。要求 Python 3.8+ 完整标准库、CA 证书、规则模式、本机控制器、允许回环 CONNECT 的 HTTP 或混合端口。脚本检查 TLS 证书和实际连接所属策略组。OpenWrt 默认通过 UCI 读取控制器设置，普通 Linux 需指定 `--controller-port 9090`，有密码时加 `--controller-password-file /私有路径`。
 
@@ -76,7 +89,7 @@ sh scripts/verify-openclash-codex.sh --watch 300 --failover
 
 匿名 401 只表示端点可达。加 `--authenticated` 后还会核对 2xx 响应的实际内容。OpenAI 需返回至少一个非空模型 ID，Google 需返回当前层级 ID 或项目标识。空模型列表、空权限字段和仅有可选层级的响应均判为未通过。以当前用户持有、权限 0600 的单行私有文件保存凭据，默认路径为 `/etc/openclash/iam5-openai.key` 和 `/etc/openclash/iam5-google.token`。支持 `--credentials-dir` 和 `--service codex` 或 `--service antigravity`。Google 访问令牌过期后需更新。不要把凭据提交到 Git、写入订阅或发送到聊天。检查不发起付费推理，完整验收仍需在实际客户端登录并完成一次请求或补全。
 
-连续两次网络错误、超时、HTTP 408 或 5xx 才触发脚本切换。候选最多 8 个，先 HEAD 预检，切换后连续两次实际请求成功才保留，失败则恢复原选择。认证失败、403、429、证书错误和手动直连不触发切换。成功切换后该组保持选中的节点，持续监控依赖脚本运行。要恢复内核自动策略，在客户端重新选中对应 API 组。
+连续两次网络错误、超时、HTTP 408 或 5xx 才触发脚本切换。持续监测时，收到 429 后按 Retry-After 将该服务暂停 15 分钟到 24 小时。脚本每次最多预检 3 个候选，优先交错不同来源，跳过重名和当前节点，切换后连续两次实际请求成功才保留，失败则恢复原选择。认证失败、403、429、证书错误和手动直连不触发切换。成功切换后该组保持选中的节点，持续监控依赖脚本运行。要恢复内核自动策略，在客户端重新选中对应 API 组。
 
 #### 在 OpenWrt 开机自动检查
 
@@ -92,7 +105,7 @@ chmod 755 /etc/init.d/iam5-health
 logread -e iam5-health
 ```
 
-服务默认每 300 秒匿名检查并自动切换。两份私有文件都就绪后，可用以下命令启用认证。改成 0 并重启即可恢复匿名。停用服务时依次执行 `/etc/init.d/iam5-health stop` 和 `/etc/init.d/iam5-health disable`。
+服务默认每 900 秒匿名检查并自动切换。两份私有文件都就绪后，可用以下命令启用认证。改成 0 并重启即可恢复匿名。停用服务时依次执行 `/etc/init.d/iam5-health stop` 和 `/etc/init.d/iam5-health disable`。
 
 ```sh
 touch /etc/config/iam5
@@ -104,7 +117,7 @@ uci commit iam5
 
 ### 确认 Cloudflare Pages 上线
 
-继续由 GitHub 的 main 分支触发 Pages 自动部署。提交后在 GitHub Checks 核对同一提交的 Pages 结果。在该提交的仓库根目录运行 `node scripts/verify-pages.mjs`，它只读取公开的 `/robots.txt`，校验响应头 `X-Iam5-Build` 与本地生成的 Worker 内容一致。排队中、旧站返回 200、单独的 Workers Builds 结果都不足以确认 Pages 新版本已上线。若没有 Pages 构建记录，检查控制台 Git 连接、生产分支和自动部署开关。回滚可以在 Pages 的部署列表中选择上一版成功部署。
+在允许恢复服务且 Pages 已完成构建后，先在 GitHub Checks 核对同一提交的 Pages 结果。在该提交的仓库根目录运行 `node scripts/verify-pages.mjs`，它只读取公开的 `/robots.txt`，校验响应头 `X-Iam5-Build` 与本地生成的 Worker 内容一致。排队中、旧站返回 200、单独的 Workers Builds 结果都不足以确认 Pages 新版本已上线。若没有 Pages 构建记录，检查控制台 Git 连接、生产分支和自动部署开关。回滚可以在 Pages 的部署列表中选择上一版成功部署。
 
 ## 线路优化
 
@@ -112,54 +125,40 @@ uci commit iam5
 
 订阅里出现地址但客户端连不上，通常是地址本身到不了这个 Worker：客户端拿订阅里的 IP 当服务器，SNI 和 Host 仍是本 Worker 的域名。地址不在 Cloudflare 网段、握手没有完成，或者好几套自动分组各挑各的，都会出现“列表里有节点，选上去没反应”。
 
-现在每次生成订阅按这个顺序组节点：
+生成订阅时按以下规则选择和排列节点。
 
 1. **持续获取**：主力运营商源是 [BestCF](https://bestcf.pages.dev/) 上的麒麟三网测速、微测、CFYes、vvHan。电信、移动按标签拆开，测速达到 1 MB/s 的地址尽量都留下，每家再补少量只有延迟的地址，并且尽量来自不同 /24；联通只留少量。各源独立超时，任一来源失效不会中断订阅生成。BestCF 标为随机、非实时的运营商接口，以及首页上的专线、地区随机列表，默认不拉取。另行合并上述多线测速结果。有下载速度的地址优先于只有延迟的地址；`Mbps` 会先换算成 MB/s，避免和 `mb/s` 混在一起比。
-2. **只留能拨通的地址**：服务器地址必须落在 Cloudflare 网段。用户在面板里钉住的自定义地址按原样保留。私网地址丢弃。
-3. **测活**：下发前只抽查速度靠前的少量地址，确认 443 是不是 TLS。返回明确拒绝的地址不再下发。Worker 内部超时不代表用户网络不通，这些已测速的 Cloudflare 地址仍按原来的 443 下发，不会整池改成 8443，也不会因为没轮到探测就被删掉。连续失败达到 2 次的地址不再下发。
+2. 公共 IP 必须属于 Cloudflare 网段，私网地址会被丢弃。用户明确指定的公网地址可以保留。
+3. [Workers TCP 限制](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#considerations-and-limitations)禁止从 Worker 连接 Cloudflare IP。公共候选交给客户端检测。仅在明确启用 `OPT_PROBE=yes` 时，Worker 才抽查用户指定的非 Cloudflare 公网 IP，请仅对自有或有授权的地址启用。
 4. **排序**：同一运营商里，连续失败少、历史成功率高、下载速度快、延迟低的排在前面。电信和移动交替填充。打开「最快节点前置」时，电信、移动、联通各把当前最快的一个放在最前，名字仍是运营商本身。
 5. **入口**：订阅域名本身占一个节点，放在这几个最快地址后面，优选全灭时订阅里仍有本机域名。
 6. **裁剪**：默认最多 36 个，实际通常更少。IPv6 默认不下发；选「仅备胎」时少量 IPv6 排到末尾；选「等权混合」时和 IPv4 交替。
 7. **刷新**：内存和 KV 里的结果超过 10 分钟就在后台重新拉取，请求本身仍先返回 6 小时内的上一份。没有缓存时才等待本次拉取。KV 内容不变不写，10 分钟内不重复写，每个实例每天最多写 24 次。
 8. **轮换**：默认关闭。需要时再打开「头部轮换」，前排地址每 5 分钟错开一位。
 9. **自动最快**：Clash、Surge、Loon、Quantumult X 和 sing-box 都有一个 `⚡ 自动选择`。它按电信、移动交错取出最多 16 个已下发节点，用 `https://www.gstatic.com/generate_204` 做 URL-Test，每 600 秒检查一次，切换容差 50 ms，并启用 `lazy`。`🚀 节点选择` 的第一项就是这一组，后面是直连和单个节点。持续使用时，按 16 个节点估算每客户端每天约 2,304 次通用检查。两个 API 组各取最多 8 个节点，连续使用时额外合计每天约 2,304 次预检。
-10. **稳定性历史**：线路缓存刷新时，把本次握手的成功次数写入 KV。连续失败会降级；成功率做平滑，避免只有一次成功的新节点压过长期稳定的节点。这个历史只代表 Worker 边缘测活。
+10. 仅将实际产生的握手记录计入历史。未检测的入口不标记为可用。
 11. **应用分流** 由 Codex 和 Antigravity 各自的 API 策略组执行。GitHub、npm、PyPI 等开发依赖域名仍进 `🤖 OpenAI` 组。
 
 ### Codex 本地可信节点池
 
 Worker 无法观察用户所在地的电信链路，因此项目增加了可选的两级筛选。第一层 Worker 只负责生成候选；第二层在运行 Codex 的同一局域网使用 [beck-8/subs-check](https://github.com/beck-8/subs-check) 做实际测活、小流量 GitHub 下载测试和 7 天历史复测。OpenClash 最终只读取第二层输出。
 
-Windows PowerShell 中运行（订阅地址不会写进 Git 仓库）：
+Windows 端使用 PowerShell 7 和已授权的 HTTPS 订阅。请先将地址安全保存在本机变量 `$sources` 中。以下命令只做参数检查。
 
 ```powershell
-.\scripts\install-codex-node-pool.ps1 -SourceUrl @(
-  'https://第一个可信订阅',
-  'https://第二个独立可信订阅'
-)
+.\scripts\install-codex-node-pool.ps1 -SourceUrl $sources -CheckOnly
 ```
 
-安装器会下载 GitHub 最新正式版 Windows x86_64 资产并核对发布者提供的 SHA256，配置为每 6 小时检测一次：
+去掉 `-CheckOnly` 才会下载并核对 subs-check 的 SHA256，默认每 12 小时复测，管理页面关闭，输出仅监听本机回环。跨设备使用时，Windows 安装器需要明确传入 `-TrustedLanAddress` 和本机私网 IPv4 地址。请用防火墙将明文 HTTP 端口 8199 限制为可信路由器可访问。
 
-- 用 gstatic 204 做基础网络检查，两个服务的可用性分别在 Mihomo 中检测，避免按 GPT 标签提前删除适合 Google 的节点。
-- 带宽测试并发为 1，每节点最多下载 1 MiB，避免消耗 Cloudflare 免费额度。
-- 最终目标约 16～24 个节点，最近 7 天成功节点只会重新进入待测队列，不会绕过本轮检查。
-- 示例配置明确清空 `sub-urls-remote`，不会混入 subs-check 上游示例中的公共免费节点。
-
-检测完成后，输出地址类似：
-
-```text
-http://192.168.3.15:8199/sub/all.yaml
-```
-
-把整个仓库复制到 OpenWrt，使用安装器实际输出的地址配置 OpenClash：
+OpenWrt 可以先执行本机检查。若从可信的 Windows 局域网主机导入，用实际地址替换第二行示例。
 
 ```sh
-sh scripts/configure-openclash-codex.sh 'http://192.168.3.15:8199/sub/all.yaml'
-sh scripts/verify-openclash-codex.sh
+sh scripts/configure-openclash-codex.sh --check
+sh scripts/configure-openclash-codex.sh --check --trusted-lan http://192.168.3.15:8199/sub/all.yaml
 ```
 
-路由器脚本会先用实际 Mihomo 内核校验新配置，再切换并重启；若进程未启动会恢复原配置路径。原配置路径同时记录在 `/etc/openclash/codex-smart.previous-config`。配置通过 `proxy-provider` 每 6 小时读取本地结果。`⚡ 自动选择` 每 600 秒用 gstatic 测速，`🧠 Codex智能` 和 `🛰 Antigravity 测速` 每 900 秒分别预检 API 并自动回退。LightGBM 和训练数据收集关闭，以减少路由器内存和闪存写入。
+**移除 `--check` 会切换 OpenClash 的活动配置并重启服务。** 需要保留现有机场时不要执行安装。可在已有客户端中导入获授权的私有订阅。独立模板的 API 预检按需每小时执行一次。
 
 GitHub、codeload、release-assets、npm、PyPI、crates、Go、Maven/Gradle 和 NuGet 等 Codex 开发依赖域名也进入 `🤖 OpenAI` 组。Worker 直接生成的 Clash 配置默认把这个组指到 `Codex API`。
 
@@ -194,16 +193,6 @@ KV 只保存去掉随机补足和域名后的紧凑名单。名单没变不写�
 
 面板里的开关在「线路优化」。也可以用环境变量 `OPT`、`OPT_LIMIT`、`OPT_PROBE`、`OPT_BALANCE`、`OPT_ANCHOR`、`OPT_MERGE`、`V6_POLICY`、`OPT_REGION`、`OPT_POOL`。
 
-自动同步只覆盖 `_worker.js`。同步脚本解压后会执行 `node scripts/apply-route-optimizer.mjs`，把这套逻辑重新打进去。补丁对不上新版本时，同步会停住，仓库里仍是上一份已经优化过的代码。
+## 访问与用量
 
-## 避免被停用
-
-Cloudflare 停用这类 Worker，公开可见的原因主要是三条：免费额度被打满（请求、CPU、KV 写入）、出口流量大到收到滥用投诉，以及随机地址一律返回带项目特征的 JSON。后一条会让扫描器确认这是一个只做代理的站点。
-
-现在的处理是：
-
-- 订阅每分钟最多生成 10 次，首页和面板每分钟最多 30 次。超出后返回普通页面，并带 `Retry-After: 60`。代理连接本身不计入这个限制。
-- 路径对不上时直接返回这句页面，不读 KV，也不占用上面的次数。
-- `/robots.txt` 告诉爬虫不要抓取。
-- 未知地址、错误令牌和内部错误都返回同一句「这里没有内容。」，不再带 UUID、变量名或堆栈。
-- KV 仍按前面的规则少写。节点数量默认 36。
+订阅生成每分钟最多 10 次，首页和面板每分钟最多 30 次。超过限制时返回 429 和 `Retry-After`。这些计数只对当前实例生效，不能限制全部代理连接。请将凭据限制在获授权的用户范围内，核对配额和实际流量，暴露后立即轮换。任何配置都不能保证平台不会暂停服务。

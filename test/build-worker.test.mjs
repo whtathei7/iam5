@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { buildWorker } from '../scripts/build-worker.mjs';
+import { workerBuild } from '../scripts/verify-pages.mjs';
+const version = workerBuild();
+test('打包只包含自足入口，不发布本地文件，也不覆盖可疑链接', t => {
+  const output = mkdtempSync(join(tmpdir(), 'iam5-build-'));
+  t.after(() => rmSync(output, { recursive: true, force: true }));
+  assert.equal(buildWorker(output), version);
+  assert.equal(buildWorker(output), version);
+  assert.deepEqual(readdirSync(output), ['_worker.js']);
+  const script = readFileSync(join(output, '_worker.js'), 'utf8');
+  assert.equal(script, readFileSync(new URL('../_worker.js', import.meta.url), 'utf8'));
+  writeFileSync(join(output, 'private.txt'), 'placeholder');
+  assert.throws(() => buildWorker(output), /其他文件/);
+  const other = mkdtempSync(join(tmpdir(), 'iam5-link-'));
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  symlinkSync(join(output, 'private.txt'), join(other, '_worker.js'));
+  assert.throws(() => buildWorker(other), /链接/);
+  assert.equal(readFileSync(join(output, 'private.txt'), 'utf8'), 'placeholder');
+});

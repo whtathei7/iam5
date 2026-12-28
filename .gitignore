@@ -8,3 +8,7 @@ __pycache__/
 iam5-openai.key
 iam5-google.token
 
+# 仅打包生成后的 Worker，不提交本地构建结果。
+/dist/
+.dev.vars
+.env

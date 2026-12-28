@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 const 根目录 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const 目标 = path.join(根目录, '_worker.js');
 // workerd 将入口模块的命名导出视作额外处理器。仅源模块保留供测试使用的 export。
-const 核心 = ['route-optimizer-core.mjs', 'proxy-pool.mjs'].map(文件 =>
+const 核心 = ['route-optimizer-core.mjs', 'read-feed.mjs', 'proxy-pool.mjs'].map(文件 =>
   fs.readFileSync(path.join(根目录, 'src', 文件), 'utf8').replace(/^export (?=(?:async )?(?:function|const) )/gm, '')
 ).join('\n');
 const 胶水 = fs.readFileSync(path.join(根目录, 'src/route-optimizer-glue.js'), 'utf8');
@@ -142,8 +142,8 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                         <span>最快节点前置</span>
                                     </label>
                                     <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
-                                        <input type="checkbox" id="optProbe" checked style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
-                                        <span>下发前测活</span>
+                                        <input type="checkbox" id="optProbe" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
+                                        <span>检测自有公网 IP（不含 Cloudflare）</span>
                                     </label>
                                     <label style="display: inline-flex; align-items: center; cursor: pointer; color: #00f0ff;">
                                         <input type="checkbox" id="optBalance" style="margin-right: 8px; width: 18px; height: 18px; cursor: pointer;">
@@ -189,7 +189,7 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                     <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
                                     <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信@AS、#移动@EU 或 #多线@NA 等" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
                                 </div>
-                                <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">优选结果超过 10 分钟会在后台更新，6 小时内仍先用上一份。明确拒绝 TLS 的地址、连续失败和 Cloudflare 网段以外的地址不会出现在订阅里。探测超时仍保留原 443。</small>
+                                <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">订阅请求会触发超过 10 分钟的缓存更新，6 小时内可先用上一份。公共名单只提供 Cloudflare 入口，实际连通性请用客户端测试。仅为已获授权的自定义 IP 开启检测。</small>
                             </div>
                         </div>
 `;
@@ -199,6 +199,24 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
   '// CFnew - 终端 v3.1\n// 版本: v3.1 \n',
   '// CFnew - 终端 v3.1\n// 版本: v3.1 \n// 线路优化方案已启用\n'
 );
+
+// 重新套用时也移除上游的公开示例令牌，避免复用同一实例上次请求的值。
+const 声明 = 源.match(/^let 认证令牌 = '[^']*';$/m);
+if (!声明) throw new Error('未找到认证令牌声明');
+写入('credential', 声明[0], "let 认证令牌 = '';");
+写入(
+  'credential-binding',
+  '      认证令牌 = (本地值734.u || 本地值734.U || 认证令牌).toLowerCase();',
+  '      认证令牌 = (本地值734.u || 本地值734.U).toLowerCase();'
+);
+
+// 少于五条优选时，旧测速源也使用同样的超时、响应体上限和重定向限制。
+const 旧源 = 源.match(/^    const 响应434 = await fetch\((.+), \{\n[^]*?^    const 数据434 = await 响应434\.json\(\);$/m);
+if (旧源) {
+  写入('legacy-feed', 旧源[0], '    const 数据434 = JSON.parse(await 拉取优选文本(' + 旧源[1] + '));');
+} else if (!源.includes('/* ROUTE_OPT_START legacy-feed */')) {
+  throw new Error('未找到旧测速源请求');
+}
 
 写入(
   'defaults',
@@ -210,7 +228,7 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
   jk: 'no',
   opt: 'yes',
   optLimit: '36',
-  optProbe: 'yes',
+  optProbe: 'no',
   optBalance: 'no',
   optAnchor: 'yes',
   optMerge: 'no',
@@ -665,7 +683,7 @@ for (const [名称, 行列表, 节名] of [
   `  写入开关值('ipv6Enabled', 配置.ipv6, false);
   写入开关值('optEnabled', 配置.opt, true);
   写入开关值('optAnchor', 配置.optAnchor, true);
-  写入开关值('optProbe', 配置.optProbe, true);
+  写入开关值('optProbe', 配置.optProbe, false);
   写入开关值('optBalance', 配置.optBalance, false);
   写入开关值('optMerge', 配置.optMerge, false);
   写入字段值('optLimit', 配置.optLimit || '36');
@@ -682,7 +700,7 @@ for (const [名称, 行列表, 节名] of [
   `    ispTelecom: 读取开关值('ispTelecom', true),
     opt: 读取开关值('optEnabled', true),
     optAnchor: 读取开关值('optAnchor', true),
-    optProbe: 读取开关值('optProbe', true),
+    optProbe: 读取开关值('optProbe', false),
     optBalance: 读取开关值('optBalance', false),
     optMerge: 读取开关值('optMerge', false),
     optLimit: 读取字段值('optLimit') || '36',

@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from email.utils import formatdate
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -75,6 +76,82 @@ class HealthTests(unittest.TestCase):
     def test_rate_limit_after_switch_restores_selection(self):
         self.assertFalse(self.statuses([500, 500, 429], key="private-marker"))
         self.assertEqual(self.controller.updates, ["second", "first"])
+
+    def test_retry_after_seconds_http_date_defaults_and_limits(self):
+        now = 1700000000
+        with patch.object(health.time, "time", return_value=now):
+            for raw, expected in [
+                (None, 900), ("not a date", 900), ("0", 900), (" 1800 ", 1800),
+                (formatdate(now + 2700, usegmt=True), 2700),
+                (formatdate(now - 60, usegmt=True), 900), ("999999999999", 86400)
+            ]:
+                self.assertEqual(health.classify(429, True, raw).cooldown, expected)
+        for code in (403, 451):
+            self.assertEqual(health.classify(code, False).cooldown, 3600)
+
+    def test_watch_skips_only_the_throttled_service_until_deadline(self):
+        # Three watch cycles. Neither the controller nor either API is contacted.
+        with patch.object(health, "Controller", return_value=self.controller), \
+                patch.object(health.http.client, "HTTPSConnection") as factory, \
+                patch.object(health.signal, "signal"), \
+                patch.object(health.time, "sleep", side_effect=[None, None, KeyboardInterrupt]), \
+                patch.object(health.time, "monotonic", side_effect=[0, 900, 1800]), \
+                patch.object(sys, "argv", ["health", "--watch", "900", "--failover"]):
+            self.controller.proxy_port = 7890
+            self.controller.check_chain = Mock()
+            conn = factory.return_value
+            conn.sock.getsockname.return_value = ("127.0.0.1", 12345)
+            limited = Mock(status=429)
+            limited.getheader.return_value = "1800"
+            conn.getresponse.side_effect = [limited] + [Mock(status=401)] * 4
+            with self.assertRaises(KeyboardInterrupt):
+                health.main()
+            limited.getheader.assert_called_once_with("Retry-After")
+            self.assertEqual([call.args[0] for call in conn.request.call_args_list],
+                             ["GET", "POST", "POST", "GET", "POST"])
+            self.assertEqual(self.controller.updates, [])
+
+    def test_authenticated_denial_waits_for_credential_update_and_leaves_other_service_running(self):
+        for code in (401, 403, 451):
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(health, "Controller", return_value=self.controller), \
+                    patch.object(health, "probe") as probe:
+                args = argparse.Namespace(controller_port=9090, controller_password_file=None,
+                                          credentials_dir=tmp, service="all", codex_client_version=None,
+                                          authenticated=True, failover=True)
+                for target in (OPENAI, GOOGLE):
+                    path = Path(tmp, Path(target.secret).name)
+                    path.write_text("private-marker")
+                    path.chmod(0o600)
+                probe.side_effect = [health.classify(code, True)] + [health.classify(200, True)] * 4
+                pauses = {}
+                self.assertFalse(health.run(args, pauses))
+                self.assertFalse(health.run(args, pauses))
+                Path(tmp, Path(OPENAI.secret).name).write_text("updated-private-marker")
+                self.assertTrue(health.run(args, pauses))
+                self.assertEqual([call.args[1] for call in probe.call_args_list],
+                                 [OPENAI, GOOGLE, GOOGLE, OPENAI, GOOGLE])
+                self.assertEqual(self.controller.updates, [])
+                self.assertNotIn("private-marker", self.output.getvalue())
+
+    def test_throttle_during_failover_rolls_back_and_retains_cooldown(self):
+        with patch.object(health, "probe", side_effect=[health.classify(503, True)] * 2
+                          + [health.classify(429, True, "3600")]):
+            result = health.verify_result(self.controller, GOOGLE, "private-marker", True)
+            self.assertEqual(result.cooldown, 3600)
+            self.assertFalse(result.retry)
+            self.assertEqual(self.controller.updates, ["second", "first"])
+
+    def test_one_service_error_does_not_skip_the_other(self):
+        args = argparse.Namespace(controller_port=9090, controller_password_file=None, credentials_dir=".",
+                                  service="all", codex_client_version=None, authenticated=False, failover=True)
+        with patch.object(health, "Controller", return_value=self.controller), \
+                patch.object(health, "probe", side_effect=[ValueError("private-marker"),
+                                                         health.classify(401, False)]) as probe, \
+                contextlib.redirect_stderr(self.output):
+            self.assertFalse(health.run(args, {}))
+            self.assertEqual([call.args[1] for call in probe.call_args_list], [OPENAI, GOOGLE])
+            self.assertNotIn("private-marker", self.output.getvalue())
 
     def test_interrupted_check_restores_selection(self):
         down = health.classify(503, False)
@@ -195,7 +272,19 @@ class HealthTests(unittest.TestCase):
         controller = object.__new__(health.Controller)
         controller.call = Mock(side_effect=[
             {"providers": {"codex-local": {"proxies": [{"type": "Trojan", "name": "b"}]}}},
+            {"proxies": {"a": {"type": "Trojan"}}},
             {"delay": 120},
         ])
         self.assertEqual(list(controller.candidates(GOOGLE, {"now": "a", "all": ["a", "b"]})), ["b"])
         self.assertIn("/providers/proxies/codex-local/b/healthcheck?", controller.call.call_args.args[0])
+
+    def test_candidate_healthcheck_budget_includes_failed_head_requests(self):
+        controller = object.__new__(health.Controller)
+        nodes = {name: {"type": "Trojan"} for name in "abcdef"}
+        controller.call = Mock(side_effect=[
+            {"providers": {}}, {"proxies": nodes},
+            health.CheckError("timeout"), {"delay": 0}, {"delay": 20}
+        ])
+        group = {"now": "a", "all": list(nodes)}
+        self.assertEqual(list(controller.candidates(OPENAI, group)), ["d"])
+        self.assertEqual(controller.call.call_count, 5)
