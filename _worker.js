@@ -913,7 +913,15 @@ async fetch(请求735, 本地值734, 本地值733) {
               是否有效680 = 是否有效格式(路径值681) && 路径值681 === 认证令牌;
             }
             if (是否有效680) {
+/* ROUTE_OPT_START pool-status */
+              if (String(本地值734.PROXYIP_POOL || '').trim()) {
+                return Response.json({
+                  region: 'POOL',
+                  upstreamCount: 解析反代池(本地值734.PROXYIP_POOL).length
+                }, {headers: {'Cache-Control': 'no-store'}});
+              }
               const 本地值678 = 获取配置值('p', 本地值734.p || 本地值734.P);
+/* ROUTE_OPT_END pool-status */
               const 手动地区677 = 获取配置值('wk', 本地值734.wk || 本地值734.WK);
               if (手动地区677 && 手动地区677.trim()) {
                 return new Response(JSON.stringify({
@@ -2279,6 +2287,7 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
     extraGroups: ['🌍 国外媒体']
   }), '  - name: "📲 电报信息"', '    type: select', '    proxies:', 处理值选择值(名称列表584), '  - name: "🌐 谷歌服务"', '    type: select', '    proxies:', 处理值选择值(名称列表584), /* ROUTE_OPT_START codex-openai-priority */
 '  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 自动优先仅,
+  '  - name: "🪐 Antigravity"', '    type: select', '    proxies:', 自动优先仅,
 /* ROUTE_OPT_END codex-openai-priority */ '  - name: "Ⓜ️ 微软服务"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
     directFirst: true
   }), '  - name: "🍎 苹果服务"', '    type: select', '    proxies:', 处理值选择值(名称列表584, {
@@ -2290,7 +2299,9 @@ function 生成值值589(链接列表588, 本地值587 = {}) {
   const 提供器 = (名称575, 本地值574) => [`  ${名称575}:`, `    type: http`, `    behavior: ${本地值574}`, `    url: "${值基础576}/${名称575}.txt"`, `    path: ./rulesets/loyalsoldier/${名称575}.txt`, `    interval: 86400`].join('\n');
   const 规则值 = ['rule-providers:', 提供器('reject', 'domain'), 提供器('icloud', 'domain'), 提供器('apple', 'domain'), 提供器('google', 'domain'), 提供器(解码64('cHJveHk='), 'domain'), 提供器('direct', 'domain'), 提供器('private', 'domain'), 提供器('gfw', 'domain'), 提供器('greatfire', 'domain'), 提供器('tld-not-cn', 'domain'), 提供器('telegramcidr', 'ipcidr'), 提供器('cncidr', 'ipcidr'), 提供器('lancidr', 'ipcidr'), 提供器('applications', 'classical'), ''];
   const 规则列表 = ['rules:', '  - DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连', '  - DOMAIN-SUFFIX,local,🎯 全球直连', 解码64('ICAtIERPTUFJTixjbGFzaC5yYXpvcmQudG9wLPCfjq8g5YWo55CD55u06L+e'), '  - DOMAIN,yacd.haishan.me,🎯 全球直连', '  - DOMAIN,yacd.metacubex.one,🎯 全球直连', '  - DOMAIN,d.metacubex.one,🎯 全球直连', '  - DOMAIN-SUFFIX,googleapis.cn,🌐 谷歌服务', '  - DOMAIN-SUFFIX,gstatic.com,🌐 谷歌服务', '  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,🌐 谷歌服务', '  - DOMAIN-SUFFIX,googlevideo.com,📹 油管视频', '  - DOMAIN-SUFFIX,googleusercontent.com,🌐 谷歌服务', '  - DOMAIN-KEYWORD,youtube,📹 油管视频', '  - DOMAIN-SUFFIX,youtube.com,📹 油管视频', '  - DOMAIN-SUFFIX,youtu.be,📹 油管视频', '  - DOMAIN-KEYWORD,netflix,🎬 奈飞视频', '  - DOMAIN-SUFFIX,nflxext.com,🎬 奈飞视频', '  - DOMAIN-SUFFIX,nflxso.net,🎬 奈飞视频', '  - DOMAIN-SUFFIX,nflxvideo.net,🎬 奈飞视频', '  - DOMAIN-SUFFIX,nflximg.com,🎬 奈飞视频', '  - DOMAIN-SUFFIX,nflximg.net,🎬 奈飞视频', '  - DOMAIN-SUFFIX,netflix.com,🎬 奈飞视频', '  - DOMAIN-SUFFIX,netflix.net,🎬 奈飞视频', '  - DOMAIN-SUFFIX,bilibili.com,📺 哔哩哔哩', '  - DOMAIN-SUFFIX,bilivideo.com,📺 哔哩哔哩', '  - DOMAIN-SUFFIX,hdslb.com,📺 哔哩哔哩', /* ROUTE_OPT_START codex-development-rules */
-'  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI', '  - DOMAIN-SUFFIX,openai.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,chatgpt.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaistatic.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,codeload.github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.s3.amazonaws.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,release-assets.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,npmjs.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,yarnpkg.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,pypi.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,pythonhosted.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,crates.io,🤖 OpenAI', '  - DOMAIN-SUFFIX,golang.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,maven.apache.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,gradle.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,nuget.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',
+...开发工具规则().map(规则 => '  - ' + 规则),
+  '  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI',
+  '  - DOMAIN-SUFFIX,github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,codeload.github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.s3.amazonaws.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,release-assets.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,npmjs.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,yarnpkg.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,pypi.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,pythonhosted.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,crates.io,🤖 OpenAI', '  - DOMAIN-SUFFIX,golang.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,maven.apache.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,gradle.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,nuget.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',
 /* ROUTE_OPT_END codex-development-rules */ '  - DOMAIN-SUFFIX,claude.ai,🤖 OpenAI', '  - DOMAIN-SUFFIX,perplexity.ai,🤖 OpenAI', '  - DOMAIN-SUFFIX,gemini.google.com,🤖 OpenAI', '  - RULE-SET,applications,🎯 全球直连', '  - RULE-SET,private,🎯 全球直连', '  - RULE-SET,reject,🛑 全球拦截', '  - RULE-SET,icloud,🍎 苹果服务', '  - RULE-SET,apple,🍎 苹果服务', '  - RULE-SET,google,🌐 谷歌服务', 解码64('ICAtIFJVTEUtU0VULHByb3h5LPCfmoAg6IqC54K56YCJ5oup'), '  - RULE-SET,gfw,🚀 节点选择', '  - RULE-SET,greatfire,🚀 节点选择', '  - RULE-SET,tld-not-cn,🚀 节点选择', '  - RULE-SET,direct,🎯 全球直连', '  - RULE-SET,lancidr,🎯 全球直连,no-resolve', '  - RULE-SET,cncidr,🎯 全球直连,no-resolve', '  - RULE-SET,telegramcidr,📲 电报信息,no-resolve', '  - GEOIP,LAN,🎯 全球直连,no-resolve', '  - GEOIP,CN,🎯 全球直连,no-resolve', '  - MATCH,🐟 漏网之鱼'];
   return [头部581.join('\n'), 值值580.join('\n'), '', 值值577.join('\n'), 规则值.join('\n'), 规则列表.join('\n'), ''].join('\n');
 }
@@ -2460,6 +2471,11 @@ function 生成值值数据对象(链接列表573) {
       outbounds: ['⚡ 自动选择', 'direct', ...出站值],
       default: '⚡ 自动选择'
     }, {
+      type: 'selector',
+      tag: '🪐 Antigravity',
+      outbounds: ['⚡ 自动选择', 'select', 'direct', ...出站值],
+      default: '⚡ 自动选择'
+    }, {
 /* ROUTE_OPT_END singbox-auto-fastest */
       type: 'selector',
       tag: '🌍 国外媒体',
@@ -2536,8 +2552,10 @@ function 生成值值数据对象(链接列表573) {
       }, {
         rule_set: 'geosite-microsoft',
         outbound: 'Ⓜ️ 微软服务'
-      }, {
+/* ROUTE_OPT_START singbox-development-rules */
+      }, ...开发工具分流, {
         rule_set: 'geosite-openai',
+/* ROUTE_OPT_END singbox-development-rules */
         outbound: '🤖 OpenAI'
       }, {
         rule_set: 'geosite-anthropic',
@@ -2634,6 +2652,7 @@ function 生成值值562(链接列表561) {
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : (名称列表557[0] || 'DIRECT');
   行列表555.push(`${自动选择名} = url-test, ${自动名单}, url=http://www.gstatic.com/generate_204, interval=600, tolerance=50, timeout=5`);
   行列表555.push(`🚀 节点选择 = select, ${自动选择名}, 🎯 全球直连, ${列表553}`);
+  行列表555.push(`🪐 Antigravity = select, ${自动选择名}, ${处理值值列表(名称列表557)}`);
 /* ROUTE_OPT_END surge-auto-fastest */
   行列表555.push(`🌍 国外媒体 = select, ${处理值值列表(名称列表557)}`);
   行列表555.push(`📺 哔哩哔哩 = select, ${处理值值列表(名称列表557, {
@@ -2658,7 +2677,10 @@ function 生成值值562(链接列表561) {
   行列表555.push(`🛑 全球拦截 = select, REJECT, DIRECT`);
   行列表555.push(`🐟 漏网之鱼 = select, ${处理值值列表(名称列表557)}`);
   行列表555.push('');
+/* ROUTE_OPT_START surge-development-rules */
   行列表555.push('[Rule]');
+  行列表555.push(...开发工具规则(false));
+/* ROUTE_OPT_END surge-development-rules */
   行列表555.push(`RULE-SET,${值规则('LocalAreaNetwork')},🎯 全球直连`);
   行列表555.push(`RULE-SET,${值规则('UnBan')},🎯 全球直连`);
   行列表555.push(`RULE-SET,${值规则('BanAD')},🛑 全球拦截`);
@@ -2718,6 +2740,7 @@ function 生成值值552(链接列表551) {
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(',') : (名称列表548[0] || 'DIRECT');
   行列表546.push(`${自动选择名} = url-test,${自动名单},url=http://www.gstatic.com/generate_204,interval=600,tolerance=50`);
   行列表546.push(`🚀 节点选择 = select,${自动选择名},🎯 全球直连,${列表542}`);
+  行列表546.push(`🪐 Antigravity = select,${自动选择名},${处理值值列表(名称列表548, { compact: true })}`);
 /* ROUTE_OPT_END loon-auto-fastest */
   行列表546.push(`🌍 国外媒体 = select,${处理值值列表(名称列表548, {
     compact: true
@@ -2778,7 +2801,10 @@ function 生成值值552(链接列表551) {
   行列表546.push(`${值规则('ChinaDomain')}, policy=🎯 全球直连, tag=中国域名, enabled=true`);
   行列表546.push(`${值规则('ChinaIp')}, policy=🎯 全球直连, tag=中国IP, enabled=true`);
   行列表546.push('');
+/* ROUTE_OPT_START loon-development-rules */
   行列表546.push('[Rule]');
+  行列表546.push(...开发工具规则(false));
+/* ROUTE_OPT_END loon-development-rules */
   行列表546.push('GEOIP,CN,🎯 全球直连');
   行列表546.push('FINAL,🐟 漏网之鱼');
   return 行列表546.join('\n');
@@ -2810,6 +2836,7 @@ function 生成值值(链接列表541) {
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : 'direct';
   行列表538.push(`url-latency-benchmark=${自动选择名}, ${自动名单}, check-interval=600, tolerance=50, img-url=https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png`);
   行列表538.push(`static=🚀 节点选择, ${自动选择名}, ${列表534}, direct, img-url=${解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0tvb2xzb24vUXVyZUBtYXN0ZXIvSWNvblNldC9Db2xvci9Qcm94eS5wbmc=')}`);
+  行列表538.push(`static=🪐 Antigravity, ${自动选择名}, ${处理值值列表(名称列表)}`);
 /* ROUTE_OPT_END qx-auto-fastest */
   行列表538.push(`static=🌍 国外媒体, ${处理值值列表(名称列表)}, img-url=https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/ForeignMedia.png`);
   行列表538.push(`static=📺 哔哩哔哩, ${处理值值列表(名称列表, {
@@ -2852,7 +2879,10 @@ function 生成值值(链接列表541) {
   行列表538.push(`${圈叉基础配置}/Global/Global.list, tag=全球加速, force-policy=🚀 节点选择, update-interval=86400, opt-parser=false, enabled=true`);
   行列表538.push(`${圈叉基础配置}/ChinaMax/ChinaMax.list, tag=中国直连, force-policy=🎯 全球直连, update-interval=86400, opt-parser=false, enabled=true`);
   行列表538.push('');
+/* ROUTE_OPT_START qx-development-rules */
   行列表538.push('[filter_local]');
+  行列表538.push(...开发工具规则(true));
+/* ROUTE_OPT_END qx-development-rules */
   行列表538.push('geoip, cn, 🎯 全球直连');
   行列表538.push('final, 🐟 漏网之鱼');
   return 行列表538.join('\n');
@@ -3244,8 +3274,8 @@ async function 生成家宽链式值(链接列表) {
 // 客户端用本 Worker 的域名做 SNI，地址不在 Cloudflare 网段时订阅里看得到也拨不通。
 // 实现独立，不复制其源码。
 
-export const 内置地区代码 = ['HK', 'TW', 'JP', 'SG', 'US', 'KR'];
-export const 地区云墙源 = {
+const 内置地区代码 = ['HK', 'TW', 'JP', 'SG', 'US', 'KR'];
+const 地区云墙源 = {
   HK: 'https://bestcf.pages.dev/random-region/HK/20.txt',
   TW: 'https://bestcf.pages.dev/random-region/TW/20.txt',
   JP: 'https://bestcf.pages.dev/random-region/JP/20.txt',
@@ -3257,20 +3287,20 @@ export const 地区云墙源 = {
 // BestCF 首页上带运营商标签的 Cloudflare 实测源。电信、移动是主力；联通只留少量。
 // 微测、麒麟、CFYes、vvHan 都在 bestcf.pages.dev，必须按标签拆开。
 // 首页上的专线和地区随机列表大多不在 Cloudflare 网段，默认不拉取。
-export const 主力优选源 = [
+const 主力优选源 = [
   { url: 'https://bestcf.pages.dev/uouin/all.txt', isps: ['电信', '移动', '联通'], taggedOnly: true, relay: false, maxLines: 80, limits: { 电信: 12, 移动: 12, 联通: 2 } },
   { url: 'https://bestcf.pages.dev/wetest/ipv4.txt', isps: ['电信', '移动', '联通'], taggedOnly: true, relay: false, maxLines: 40, limits: { 电信: 6, 移动: 6, 联通: 2 } },
   { url: 'https://bestcf.pages.dev/cfyes/ipv4.txt', isps: ['电信', '移动', '联通'], taggedOnly: true, relay: false, maxLines: 40, limits: { 电信: 6, 移动: 6, 联通: 2 } },
   { url: 'https://bestcf.pages.dev/vvhan/ipv4.txt', isps: ['电信', '移动'], taggedOnly: true, relay: false, maxLines: 80, limits: { 电信: 12, 移动: 12 } }
 ];
-export const 优选域名源 = 'https://bestcf.pages.dev/domain/all.txt';
-export const 六版优选源 = 'https://bestcf.pages.dev/cfyes/ipv6.txt';
-export const 运营商顺序 = ['电信', '移动', '联通', '多线', '中转', '其他'];
-export const 主力节拍 = ['电信', '移动', '电信', '移动', '联通', '中转', '其他'];
-export const 自动测速网址 = 'https://www.gstatic.com/generate_204';
-export const 云墙安全端口 = [443, 2053, 2083, 2087, 2096, 8443];
-export const 云墙明文端口 = [80, 8080, 8880, 2052, 2082, 2086, 2095];
-export const 云墙四版网段 = [
+const 优选域名源 = 'https://bestcf.pages.dev/domain/all.txt';
+const 六版优选源 = 'https://bestcf.pages.dev/cfyes/ipv6.txt';
+const 运营商顺序 = ['电信', '移动', '联通', '多线', '中转', '其他'];
+const 主力节拍 = ['电信', '移动', '电信', '移动', '联通', '多线', '中转', '其他'];
+const 自动测速网址 = 'https://www.gstatic.com/generate_204';
+const 云墙安全端口 = [443, 2053, 2083, 2087, 2096, 8443];
+const 云墙明文端口 = [80, 8080, 8880, 2052, 2082, 2086, 2095];
+const 云墙四版网段 = [
   '173.245.48.0/20',
   '103.21.244.0/22',
   '103.22.200.0/22',
@@ -3287,7 +3317,7 @@ export const 云墙四版网段 = [
   '172.64.0.0/13',
   '131.0.72.0/22'
 ];
-export const 云墙六版网段 = [
+const 云墙六版网段 = [
   '2400:cb00::/32',
   '2606:4700::/32',
   '2803:f800::/32',
@@ -3297,7 +3327,7 @@ export const 云墙六版网段 = [
   '2c0f:f248::/32'
 ];
 // 2026-10-09 对 entryip 列表做过 TLS 握手，只留下能完成握手的地址。旧的内置直连地址握手超时，不能再当保底。
-export const 实测入口地址 = [
+const 实测入口地址 = [
   '104.16.0.1',
   '104.17.0.1',
   '104.18.0.1',
@@ -3325,7 +3355,7 @@ export const 实测入口地址 = [
   '188.114.99.1',
   '190.93.244.1'
 ];
-export const 低延迟网段 = [
+const 低延迟网段 = [
   '104.16.0.0/16',
   '104.17.0.0/16',
   '104.18.0.0/16',
@@ -3345,7 +3375,7 @@ const 地区中文 = {
   DE: '德国'
 };
 
-export function 开关值(值, 默认启用 = false) {
+function 开关值(值, 默认启用 = false) {
   if (值 === undefined || 值 === null || 值 === '') return 默认启用;
   if (值 === true || 值 === false) return 值;
   const 文本 = String(值).trim().toLowerCase();
@@ -3354,46 +3384,49 @@ export function 开关值(值, 默认启用 = false) {
   return 默认启用;
 }
 
-export function 整理数量(值, 默认值 = 36) {
+function 整理数量(值, 默认值 = 36) {
   const 数字 = parseInt(值, 10);
   if (!Number.isFinite(数字)) return 默认值;
   return Math.min(120, Math.max(8, 数字));
 }
 
-export function 整理六版策略(值) {
+function 整理六版策略(值) {
   const 文本 = String(值 || 'off').trim().toLowerCase();
   return ['off', 'backup', 'mix'].includes(文本) ? 文本 : 'off';
 }
 
-export function 整理地区(值) {
+function 整理地区(值) {
   const 文本 = String(值 || 'all').trim().toUpperCase();
   if (!文本 || 文本 === 'ALL') return 'all';
   return ['HK', 'TW', 'JP', 'SG', 'US', 'KR', 'DE'].includes(文本) ? 文本 : 'all';
 }
 
-export function 是安全优选网址(值) {
+// OPT_POOL 的片段只在本地标记测速运营商，不转发给远端。
+function 解析优选源(值) {
   try {
     const 网址 = new URL(String(值).trim());
-    if (网址.protocol !== 'https:') return false;
-    const 主机 = 网址.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!主机 || 主机 === 'localhost' || 主机.endsWith('.local') || 主机 === 'metadata.google.internal') return false;
-    if (主机 === '::1' || 主机 === '0.0.0.0') return false;
-    const 四版 = 主机.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (四版) {
-      const 段 = 四版.slice(1).map(Number);
-      if (段.some(节 => 节 > 255)) return false;
-      if (段[0] === 10 || 段[0] === 127 || 段[0] === 0) return false;
-      if (段[0] === 169 && 段[1] === 254) return false;
-      if (段[0] === 192 && 段[1] === 168) return false;
-      if (段[0] === 172 && 段[1] >= 16 && 段[1] <= 31) return false;
+    if (网址.protocol !== 'https:' || 网址.username || 网址.password) return null;
+    const 主机 = 网址.hostname.toLowerCase().replace(/^\[|\]$|\.$/g, '');
+    const 种类 = 地址种类(主机);
+    if (种类 === 'domain') {
+      if (/\.(localhost|local|internal)$/.test(主机)) return null;
+    } else {
+      if (!是公网地址(主机)) return null;
+      if (种类 === 'v6' && !位于六版网段(主机, '2000::/3')) return null;
     }
-    return true;
+    const 标签 = decodeURIComponent(网址.hash.slice(1));
+    网址.hash = '';
+    return { url: 网址.href, isp: ['电信', '移动', '联通', '多线'].includes(标签) ? 标签 : '' };
   } catch (错误) {
-    return false;
+    return null;
   }
 }
 
-export function 解析独立入口配置(值, 当前域名 = '') {
+function 是安全优选网址(值) {
+  return !!解析优选源(值);
+}
+
+function 解析独立入口配置(值, 当前域名 = '') {
   const 当前 = String(当前域名 || '').trim().toLowerCase();
   const 唯一标识 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const 结果 = [];
@@ -3417,15 +3450,18 @@ export function 解析独立入口配置(值, 当前域名 = '') {
   return 结果;
 }
 
-export function 整理兜底池(值) {
-  return String(值 || '')
-    .split(/[\n,;]+/)
-    .map(项 => 项.trim())
-    .filter(是安全优选网址)
-    .slice(0, 6);
+function 整理兜底池(值) {
+  const 来源 = new Map();
+  for (const 行 of String(值 || '').split(/[\n,;]+/)) {
+    const 项 = 解析优选源(行);
+    if (!项 || 来源.has(项.url)) continue;
+    来源.set(项.url, 行.trim());
+    if (来源.size >= 6) break;
+  }
+  return [...来源.values()];
 }
 
-export function 整理线路选项(输入 = {}) {
+function 整理线路选项(输入 = {}) {
   const ipv4 = 开关值(输入.ipv4, true);
   const ipv6 = 开关值(输入.ipv6, false);
   return {
@@ -3446,18 +3482,18 @@ export function 整理线路选项(输入 = {}) {
   };
 }
 
-export function 内置地区源(地区) {
+function 内置地区源(地区) {
   return 地区云墙源[地区] || '';
 }
 
-export function 规范云墙端口(端口, 保留原样 = false) {
+function 规范云墙端口(端口, 保留原样 = false) {
   const 值 = Number(端口) || 443;
   if (保留原样) return 值 > 0 && 值 <= 65535 ? 值 : 443;
   if (云墙安全端口.includes(值) || 云墙明文端口.includes(值)) return 值;
   return 443;
 }
 
-export function 展开六版(地址) {
+function 展开六版(地址) {
   const 文本 = String(地址 || '').trim().toLowerCase();
   if (!文本 || 文本.includes('.')) return null;
   const 左右 = 文本.split('::');
@@ -3474,7 +3510,7 @@ export function 展开六版(地址) {
   return 数;
 }
 
-export function 位于六版网段(地址, 网段) {
+function 位于六版网段(地址, 网段) {
   const [基址, 掩码文本] = String(网段 || '').split('/');
   const 掩码 = Number(掩码文本);
   const 甲 = 展开六版(地址);
@@ -3490,14 +3526,14 @@ export function 位于六版网段(地址, 网段) {
   return true;
 }
 
-export function 位于云墙网段(地址) {
+function 位于云墙网段(地址) {
   const 种类 = 地址种类(地址);
   if (种类 === 'v4') return 云墙四版网段.some(网段 => 地址位于网段(地址, 网段));
   if (种类 === 'v6') return 云墙六版网段.some(网段 => 位于六版网段(地址, 网段));
   return false;
 }
 
-export function 是公网地址(地址) {
+function 是公网地址(地址) {
   const 种类 = 地址种类(地址);
   if (种类 === 'v6') {
     const 段 = 展开六版(地址);
@@ -3522,7 +3558,7 @@ export function 是公网地址(地址) {
   return true;
 }
 
-export function 可拨号节点(节点) {
+function 可拨号节点(节点) {
   if (!节点 || !节点.ip || !节点.kind) return false;
   if (节点.kind === 'domain') return true;
   if (!是公网地址(节点.ip)) return false;
@@ -3530,7 +3566,7 @@ export function 可拨号节点(节点) {
   return 位于云墙网段(节点.ip);
 }
 
-export function 稳定可下发(节点) {
+function 稳定可下发(节点) {
   if (!节点 || !节点.ip) return false;
   if (节点.kind === 'domain') return true;
   if (节点.tier === 5) return false;
@@ -3540,7 +3576,7 @@ export function 稳定可下发(节点) {
   return true;
 }
 
-export function 运营商名(节点) {
+function 运营商名(节点) {
   const 名 = String((节点 && 节点.isp) || '');
   if (名.includes('移动')) return '移动';
   if (名.includes('联通')) return '联通';
@@ -3550,18 +3586,18 @@ export function 运营商名(节点) {
   return '其他';
 }
 
-export function 分组键(节点) {
+function 分组键(节点) {
   if (!节点 || 节点.kind === 'domain') return '域名';
   if (节点.pinned) return '自定义';
   if (节点.relay) return `中转:${节点.region || 节点.isp || 'XX'}`;
   return 运营商名(节点);
 }
 
-export function 社区节点(节点) {
+function 社区节点(节点) {
   return !!(节点 && 节点.tier !== 5 && (节点.sourced || 节点.relay || 节点.pinned || 节点.latency != null || 节点.speed > 0));
 }
 
-export function 地址种类(地址) {
+function 地址种类(地址) {
   const 文本 = String(地址 || '').trim();
   if (!文本 || 文本.includes('/') || /\s/.test(文本)) return '';
   if (文本.includes(':')) {
@@ -3573,7 +3609,7 @@ export function 地址种类(地址) {
   return '';
 }
 
-export function 节点键(节点) {
+function 节点键(节点) {
   return `${节点.ip}|${节点.port || 443}`;
 }
 
@@ -3582,6 +3618,7 @@ function 识别地区(文本) {
   for (const [码, 名称] of Object.entries(地区中文)) {
     if (原文.includes(名称)) return { 名: 名称, 码 };
   }
+  if (/\b(LAX|SJC|SEA|ORD|IAD|DFW|ATL|MIA|EWR|DEN)\b/i.test(原文)) return { 名: 地区中文.US, 码: 'US' };
   const 码表 = { HKG: 'HK', TPE: 'TW', NRT: 'JP', HND: 'JP', KIX: 'JP', SIN: 'SG', ICN: 'KR', FRA: 'DE', HK: 'HK', TW: 'TW', JP: 'JP', SG: 'SG', US: 'US', KR: 'KR', DE: 'DE' };
   const 匹配 = 原文.toUpperCase().match(/\b(HKG|TPE|NRT|HND|KIX|SIN|ICN|FRA|HK|TW|JP|SG|US|KR|DE)\b/);
   if (!匹配) return null;
@@ -3616,7 +3653,7 @@ function 切出地址(文本) {
   return { address: 剩余, port: null };
 }
 
-export function 解析优选行(行, 配置 = {}) {
+function 解析优选行(行, 配置 = {}) {
   let 文本 = String(行 || '').replace(/^\uFEFF/, '').trim();
   if (!文本 || 文本.startsWith('#') || 文本.startsWith('<') || /^https?:\/\//i.test(文本)) return null;
   let 备注 = '';
@@ -3648,7 +3685,7 @@ export function 解析优选行(行, 配置 = {}) {
   };
 }
 
-export function 解析速度(备注) {
+function 解析速度(备注) {
   const 文本 = String(备注 || '');
   const 比特 = 文本.match(/(\d+(?:\.\d+)?)\s*mbps\b/i);
   if (比特) return Math.round((Number(比特[1]) / 8) * 100) / 100;
@@ -3658,19 +3695,74 @@ export function 解析速度(备注) {
   return 简写 ? Number(简写[1]) : 0;
 }
 
-export function 解析优选文本(文本, 配置 = {}) {
+function 实测高速节点(ip, latency, speed, isp, 机房, tier = 1) {
+  if (!Number.isFinite(speed) || speed < 1 || !Number.isFinite(latency) || latency <= 0) return null;
+  if (!位于云墙网段(ip)) return null;
+  const kind = 地址种类(ip);
+  if (kind === 'v4' && ip.split('.').some(段 => String(Number(段)) !== 段)) return null;
+  return { ip, port: 443, isp, kind, tier, speed, latency, sourced: true, region: 识别地区(机房)?.码 || '' };
+}
+
+// 仅解析指定的测速格式，不传递外部名称、域名或其他配置。每个 /24 只取最快的一个。
+function 解析多线测速文本(文本) {
+  const 最快 = new Map();
+  const 格式 = /^((?:\d{1,3}\.){3}\d{1,3}):443#CF筛选\s*\|\s*(\d+(?:\.\d+)?)ms\s*\|\s*丢包0(?:\.0+)?%\s*\|\s*速度(\d+(?:\.\d+)?)MB\/s\s*(?:\||$)/;
+  for (const 行 of String(文本 || '').split(/\r?\n/, 200)) {
+    const 项 = 行.trim().match(格式);
+    if (!项) continue;
+    const 机房 = 行.match(/\|\s*机房([A-Z]{3})\s*(?:\||$)/)?.[1];
+    const 节点 = 实测高速节点(项[1], Number(项[2]), Number(项[3]), '多线', 机房);
+    if (!节点) continue;
+    const 键 = 四版前缀(节点.ip);
+    if (!最快.has(键) || 比较优选(节点, 最快.get(键)) < 0) 最快.set(键, 节点);
+  }
+  return [...最快.values()].sort(比较优选).slice(0, 12);
+}
+
+// CloudflareSpeedTest result.csv 的列均为简单标量。按表头认列，避免把 Mbps 当作 MB/s。
+function 测速字段(行) {
+  return 行.split(',').map(值 => 值.trim().replace(/^"([^"]*)"$/, '$1'));
+}
+
+function 测速表头(行) {
+  if (!行.includes(',')) return null;
+  const 列 = 测速字段(行).map(值 => 值.replace(/\s+/g, '').toLowerCase());
+  const 寻列 = (...名称) => 列.findIndex(值 => 名称.includes(值));
+  const ip = 寻列('ip地址', 'ipaddress', 'ip');
+  const loss = 寻列('丢包率', 'lossrate', 'packetloss');
+  const latency = 寻列('平均延迟', '平均延迟(ms)', 'avglatency', 'avglatency(ms)', 'averagelatency');
+  const speed = 寻列('下载速度(mb/s)', 'downloadspeed(mb/s)');
+  const colo = 寻列('地区码', '数据中心', 'datacenter', 'colo');
+  if ([ip, loss, latency, speed].some(索引 => 索引 < 0)) return null;
+  return { ip, loss, latency, speed, colo };
+}
+
+function 解析测速行(行, 表头, 配置) {
+  const 列 = 测速字段(行);
+  const ip = 列[表头.ip];
+  if (!/^0(?:\.0+)?%?$/.test(列[表头.loss])) return null;
+  const 读取数值 = 值 => /^\d+(?:\.\d+)?$/.test(值) ? Number(值) : NaN;
+  const speed = 读取数值(列[表头.speed]);
+  const latency = 读取数值(列[表头.latency]);
+  const isp = ['电信', '移动', '联通', '多线'].includes(配置.fallbackName) ? 配置.fallbackName : '多线';
+  return 实测高速节点(ip, latency, speed, isp, 列[表头.colo], 配置.tier);
+}
+
+function 解析优选文本(文本, 配置 = {}) {
   const 上限 = 配置.maxLines || 80;
   const 结果 = [];
-  const 行列表 = String(文本 || '').split(/\r?\n/);
-  for (const 行 of 行列表) {
+  const 行列表 = String(文本 || '').trim().split(/\r?\n/);
+  const 表头 = 测速表头(行列表[0]);
+  for (let 索引 = 表头 ? 1 : 0; 索引 < 行列表.length; 索引++) {
     if (结果.length >= 上限) break;
-    const 节点 = 解析优选行(行, 配置);
+    const 行 = 行列表[索引];
+    const 节点 = 表头 ? 解析测速行(行, 表头, 配置) : 解析优选行(行, 配置);
     if (节点) 结果.push(节点);
   }
   return 结果;
 }
 
-export function 比较优选(甲, 乙) {
+function 比较优选(甲, 乙) {
   const 甲失败串 = Math.max(0, Number(甲.failureStreak) || 0);
   const 乙失败串 = Math.max(0, Number(乙.failureStreak) || 0);
   const 甲等级 = (甲.tier || 0) + (甲失败串 >= 3 ? 2 : 甲失败串 ? 1 : 0);
@@ -3685,6 +3777,7 @@ export function 比较优选(甲, 乙) {
   }
   const 甲速 = Number(甲.speed) || 0;
   const 乙速 = Number(乙.speed) || 0;
+  if ((甲速 >= 1) !== (乙速 >= 1)) return 甲速 >= 1 ? -1 : 1;
   if (甲速 > 0 && 乙速 > 0 && 甲速 !== 乙速) return 乙速 - 甲速;
   const 甲延迟 = 甲.latency == null ? 1e9 : 甲.latency;
   const 乙延迟 = 乙.latency == null ? 1e9 : 乙.latency;
@@ -3695,14 +3788,14 @@ export function 比较优选(甲, 乙) {
   return 甲口 - 乙口;
 }
 
-export function 历史成功率(节点) {
+function 历史成功率(节点) {
   const 成功 = Math.max(0, Number(节点 && 节点.successes) || 0);
   const 失败 = Math.max(0, Number(节点 && 节点.failures) || 0);
   // Beta(1,1) 平滑，避免只有一次成功的新节点立刻压过长期稳定节点。
   return (成功 + 1) / (成功 + 失败 + 2);
 }
 
-export function 更新测活历史(列表, 旧列表 = [], 现在 = Date.now()) {
+function 更新测活历史(列表, 旧列表 = [], 现在 = Date.now()) {
   const 历史 = new Map((旧列表 || []).filter(Boolean).map(节点 => [节点键(节点), 节点]));
   return (列表 || []).map(节点 => {
     if (!节点) return 节点;
@@ -3725,7 +3818,7 @@ export function 更新测活历史(列表, 旧列表 = [], 现在 = Date.now()) 
   });
 }
 
-export function 挑选电信大带宽节点(列表, 数量 = 6) {
+function 挑选电信大带宽节点(列表, 数量 = 6) {
   const 上限 = Math.max(1, Math.min(12, Number(数量) || 6));
   const 电信 = (列表 || []).filter(节点 => 节点 && 运营商名(节点) === '电信' && 节点.kind !== 'domain');
   const 可用 = 电信.filter(节点 => (Number(节点.failureStreak) || 0) < 3);
@@ -3748,7 +3841,7 @@ function 四版前缀(地址) {
   return 段.slice(0, 3).join('.');
 }
 
-export function 分散优选(列表, 数量 = 8) {
+function 分散优选(列表, 数量 = 8) {
   const 上限 = Math.max(1, Math.min(40, Number(数量) || 8));
   const 排序 = (列表 || []).filter(Boolean).slice().sort(比较优选);
   const 已见 = new Set();
@@ -3766,7 +3859,7 @@ export function 分散优选(列表, 数量 = 8) {
   return 先.concat(后).slice(0, 上限);
 }
 
-export function 整理运营商优选节点(列表, 配置 = {}) {
+function 整理运营商优选节点(列表, 配置 = {}) {
   const 目标 = 配置.isp || '电信';
   const 只收标签 = !!配置.taggedOnly;
   const 是中转源 = !!配置.relay;
@@ -3787,11 +3880,11 @@ export function 整理运营商优选节点(列表, 配置 = {}) {
   return 分散优选(过滤, 上限);
 }
 
-export function 整理电信优选节点(列表, 配置 = {}) {
+function 整理电信优选节点(列表, 配置 = {}) {
   return 整理运营商优选节点(列表, { ...配置, isp: '电信' });
 }
 
-export function 挑选自动测速节点(列表, 数量 = 12) {
+function 挑选自动测速节点(列表, 数量 = 12) {
   const 上限 = Math.max(1, Math.min(24, Number(数量) || 12));
   const 分组 = new Map();
   for (const 节点 of 列表 || []) {
@@ -3823,7 +3916,7 @@ export function 挑选自动测速节点(列表, 数量 = 12) {
   return 结果;
 }
 
-export function 挑选自动最快节点(列表, 数量 = 8) {
+function 挑选自动最快节点(列表, 数量 = 8) {
   const 上限 = Math.max(1, Math.min(16, Number(数量) || 8));
   const 分组 = new Map([['电信', []], ['移动', []], ['联通', []], ['其他', []]]);
   const 已见线路 = new Set();
@@ -3859,7 +3952,7 @@ export function 挑选自动最快节点(列表, 数量 = 8) {
   return 结果;
 }
 
-export function 合并去重(列表) {
+function 合并去重(列表) {
   const 表 = new Map();
   for (const 节点 of 列表 || []) {
     if (!节点 || !节点.ip) continue;
@@ -3885,7 +3978,7 @@ function 命中地区(节点, 地区) {
   return 节点.region === 地区 || (节点.isp || '').includes(地区中文[地区] || 地区);
 }
 
-export function 筛选优选(列表, 选项) {
+function 筛选优选(列表, 选项) {
   const 四版开启 = 选项.ipv4 || !选项.ipv6;
   return (列表 || []).filter(节点 => {
     if (!节点 || !节点.kind) return false;
@@ -3897,7 +3990,7 @@ export function 筛选优选(列表, 选项) {
   });
 }
 
-export function 挑选测活样本(列表, 上限 = 16) {
+function 挑选测活样本(列表, 上限 = 16) {
   const 地址 = (列表 || []).filter(节点 => 节点 && 节点.kind !== 'domain' && 节点.tier !== 5);
   const 随机 = (列表 || []).filter(节点 => 节点 && 节点.tier === 5);
   const 组 = new Map();
@@ -3926,7 +4019,7 @@ export function 挑选测活样本(列表, 上限 = 16) {
   return 选出;
 }
 
-export function 保留可用速度(列表, 每家 = 4) {
+function 保留可用速度(列表, 每家 = 4) {
   const 组 = new Map();
   for (const 节点 of 列表 || []) {
     if (!节点) continue;
@@ -3941,40 +4034,25 @@ export function 保留可用速度(列表, 每家 = 4) {
       结果.push(...节点列);
       continue;
     }
-    const 排序 = 节点列.slice().sort(比较优选);
-    const 稳定 = 排序.filter(节点 => !节点.relay && (Number(节点.failureStreak) || 0) < 2 && (节点.pinned || 位于云墙网段(节点.ip)));
-    if (键 === '电信' || 键 === '移动') {
-      const 选出 = [];
-      const 已见 = new Set();
-      const 测速 = 稳定.filter(节点 => 节点.speed >= 1);
-      const 精选 = 稳定.filter(节点 => !(节点.speed >= 1));
-      收入不重复(选出, 已见, 测速, 12);
-      收入不重复(选出, 已见, 精选, 6);
-      结果.push(...选出);
-      continue;
+    const 稳定 = 合并去重(节点列.filter(节点 => !节点.relay && 稳定可下发(节点)));
+    const 主力 = 键 === '电信' || 键 === '移动';
+    if (主力 || 键 === '联通' || 键 === '多线') {
+      const 高速上限 = 主力 ? 24 : 键 === '多线' ? 12 : 6;
+      const 高速 = 分散优选(稳定.filter(节点 => 节点.speed >= 1), 高速上限);
+      const 备用 = 分散优选(稳定.filter(节点 => !(节点.speed >= 1)), 主力 ? 6 : 2);
+      结果.push(...高速, ...备用);
+    } else {
+      结果.push(...分散优选(稳定, Math.min(上限, 2)));
     }
-    结果.push(...稳定.slice(0, 键 === '联通' ? 2 : Math.min(上限, 2)));
   }
   return 结果;
-}
-
-function 收入不重复(目标, 已见, 候选, 数量) {
-  let 已加 = 0;
-  for (const 节点 of 候选 || []) {
-    if (已加 >= 数量) return;
-    const 键 = 节点键(节点);
-    if (已见.has(键)) continue;
-    已见.add(键);
-    目标.push(节点);
-    已加++;
-  }
 }
 
 function 有实测依据(节点) {
   return !!(节点 && (节点.pinned || 节点.sourced || 节点.speed > 0 || 节点.latency != null));
 }
 
-export function 应用握手结果(列表, 探测, 选项, 严格 = false) {
+function 应用握手结果(列表, 探测, 选项, 严格 = false) {
   const 原文 = 列表 || [];
   if (!选项 || !选项.probe) return { nodes: 原文.filter(稳定可下发), effective: true };
   const 表 = new Map((探测 || []).filter(项 => 项 && 项.key).map(项 => [项.key, 项]));
@@ -4028,7 +4106,7 @@ const 默认共享公钥 = Uint8Array.from([
   0xd7, 0x06, 0x8b, 0x75, 0x7e, 0xca, 0xd0, 0x58, 0x16, 0x04, 0x22, 0x63, 0x43, 0x65, 0x89, 0x0f
 ]);
 
-export function 构造握手请求(主机名 = 'www.cloudflare.com', 公钥 = null) {
+function 构造握手请求(主机名 = 'www.cloudflare.com', 公钥 = null) {
   const 主机 = new TextEncoder().encode(String(主机名 || 'www.cloudflare.com'));
   const 名称扩展 = 拼接字节(双字节(0), 双字节(主机.length + 5), 双字节(主机.length + 3), Uint8Array.of(0), 双字节(主机.length), 主机);
   const 共享公钥 = 公钥 instanceof Uint8Array && 公钥.length === 32 ? 公钥 : 默认共享公钥;
@@ -4054,14 +4132,14 @@ export function 构造握手请求(主机名 = 'www.cloudflare.com', 公钥 = nu
   return 拼接字节(Uint8Array.of(0x16, 0x03, 0x01), 双字节(握手.length), 握手);
 }
 
-export function 判断握手应答(数据) {
+function 判断握手应答(数据) {
   const 字节 = 数据 instanceof Uint8Array ? 数据 : new Uint8Array(数据 || []);
   if (字节.length < 3) return 'wait';
   if (字节[0] === 0x16 && 字节[1] === 0x03) return 'ok';
   return 'dead';
 }
 
-export function 标注保底(列表) {
+function 标注保底(列表) {
   const 四版 = (列表 || []).filter(节点 => 节点 && 节点.kind === 'v4' && 节点.tier !== 5 && !节点.relay && (节点.pinned || 位于云墙网段(节点.ip)));
   const 保底键 = new Set();
   for (const 运营商 of ['电信', '移动', '联通']) {
@@ -4080,7 +4158,7 @@ export function 标注保底(列表) {
   });
 }
 
-export function 扩展备用端口(列表) {
+function 扩展备用端口(列表) {
   const 额外 = [];
   const 已见 = new Set((列表 || []).map(节点键));
   const 按家 = new Map();
@@ -4108,7 +4186,7 @@ export function 扩展备用端口(列表) {
   return (列表 || []).concat(额外);
 }
 
-export function 入口补位(列表, 至少 = 8) {
+function 入口补位(列表, 至少 = 8) {
   const 现有 = 列表 || [];
   const 已有 = new Set(现有.filter(节点 => 节点 && 节点.kind === 'v4').map(节点 => 节点.ip));
   if (已有.size >= 至少) return 现有;
@@ -4121,13 +4199,13 @@ export function 入口补位(列表, 至少 = 8) {
   return 现有.concat(补);
 }
 
-export function 生成入口节点(域名) {
+function 生成入口节点(域名) {
   const 文本 = String(域名 || '').trim().replace(/\.$/, '');
   if (!文本 || 地址种类(文本) !== 'domain') return null;
   return { ip: 文本, port: 443, isp: '入口', tier: 0, kind: 'domain', latency: null, speed: 0, region: '' };
 }
 
-export function 轮换序列(列表, 现在 = Date.now(), 窗口 = 8, 间隔毫秒 = 300000) {
+function 轮换序列(列表, 现在 = Date.now(), 窗口 = 8, 间隔毫秒 = 300000) {
   if (!列表 || 列表.length <= 1) return (列表 || []).slice();
   const 跨度 = Math.min(窗口, 列表.length);
   const 偏移 = Math.floor(现在 / 间隔毫秒) % 跨度;
@@ -4176,7 +4254,7 @@ function 按运营商交错(列表) {
   return 结果;
 }
 
-export function 按主力填充(列表) {
+function 按主力填充(列表) {
   const 队列 = new Map([...按运营商分组(列表)].map(([名, 节点列]) => [名, 节点列.slice()]));
   const 结果 = [];
   for (;;) {
@@ -4192,7 +4270,7 @@ export function 按主力填充(列表) {
   return 结果;
 }
 
-export function 编排优选节点(列表, 选项, 现在 = Date.now()) {
+function 编排优选节点(列表, 选项, 现在 = Date.now()) {
   const 四版开启 = 选项.ipv4 || !选项.ipv6;
   const 筛选 = 筛选优选(合并去重(列表), 选项);
   const 保底 = 按运营商交错(筛选.filter(节点 => 节点.tier === 0 && 节点.kind !== 'domain'));
@@ -4222,7 +4300,7 @@ export function 编排优选节点(列表, 选项, 现在 = Date.now()) {
   return 主体.slice(0, 选项.limit || 36);
 }
 
-export function 生成保底节点(地址列表) {
+function 生成保底节点(地址列表) {
   return (地址列表 || []).filter(Boolean).map(地址 => ({
     ip: String(地址).trim(),
     port: 443,
@@ -4239,14 +4317,14 @@ function 网段数值(地址) {
   return String(地址).split('.').reduce((值, 节) => ((值 << 8) + Number(节)) >>> 0, 0);
 }
 
-export function 地址位于网段(地址, 网段) {
+function 地址位于网段(地址, 网段) {
   const [基址, 掩码文本] = 网段.split('/');
   const 掩码 = Number(掩码文本);
   const 位 = 掩码 === 0 ? 0 : (0xffffffff << (32 - 掩码)) >>> 0;
   return (网段数值(地址) & 位) === (网段数值(基址) & 位);
 }
 
-export function 随机地址来自网段(网段, 随机 = Math.random) {
+function 随机地址来自网段(网段, 随机 = Math.random) {
   const [基址, 掩码文本] = 网段.split('/');
   const 掩码 = Number(掩码文本);
   const 容量 = 2 ** (32 - 掩码);
@@ -4255,7 +4333,7 @@ export function 随机地址来自网段(网段, 随机 = Math.random) {
   return [24, 16, 8, 0].map(位移 => (地址值 >>> 位移) & 255).join('.');
 }
 
-export function 随机补足节点(数量, 随机 = Math.random) {
+function 随机补足节点(数量, 随机 = Math.random) {
   const 结果 = [];
   const 已见 = new Set();
   let 保护 = 0;
@@ -4270,7 +4348,7 @@ export function 随机补足节点(数量, 随机 = Math.random) {
   return 结果;
 }
 
-export function 短哈希(文本) {
+function 短哈希(文本) {
   let 值 = 2166136261;
   const 串 = String(文本 || '');
   for (let 索引 = 0; 索引 < 串.length; 索引++) {
@@ -4280,7 +4358,7 @@ export function 短哈希(文本) {
   return (值 >>> 0).toString(16);
 }
 
-export function 选择ECH查询域名(入口域名, 指定域名 = '') {
+function 选择ECH查询域名(入口域名, 指定域名 = '') {
   const 清理 = 文本 => String(文本 || '').trim().toLowerCase().replace(/\.$/, '');
   const 入口 = 清理(入口域名);
   const 指定 = 清理(指定域名);
@@ -4289,12 +4367,12 @@ export function 选择ECH查询域名(入口域名, 指定域名 = '') {
   return 入口;
 }
 
-export function 订阅用ECH值(启用, 配置) {
+function 订阅用ECH值(启用, 配置) {
   if (!启用 || !是ECH配置(配置)) return '';
   return String(配置).trim();
 }
 
-export function 是ECH配置(值) {
+function 是ECH配置(值) {
   const 文本 = String(值 || '').trim();
   if (文本.length < 32 || 文本.length > 4096 || !/^[A-Za-z0-9+/_=-]+$/.test(文本)) return false;
   try {
@@ -4306,7 +4384,7 @@ export function 是ECH配置(值) {
   }
 }
 
-export function 提取ECH配置(数据) {
+function 提取ECH配置(数据) {
   const 答案 = 数据 && Array.isArray(数据.Answer) ? 数据.Answer : [];
   for (const 项 of 答案) {
     const 文本 = typeof 项?.data === 'string' ? 项.data : '';
@@ -4317,14 +4395,14 @@ export function 提取ECH配置(数据) {
   return '';
 }
 
-export function 生成抗阻断路径(节点, 用户 = '') {
+function 生成抗阻断路径(节点, 用户 = '') {
   const 标识 = 节点 && (节点.ip || 节点.domain || 节点.server) || '';
   const 端口 = 节点 && 节点.port || 443;
   const 前置域名 = 节点 && 节点.frontDomain || '';
   return `/assets/${短哈希(`${用户}|${标识}|${端口}|${前置域名}`)}?ed=2048`;
 }
 
-export function 分配前置域名(列表, 入口域名, 备用域名 = []) {
+function 分配前置域名(列表, 入口域名, 备用域名 = []) {
   const 域名 = [入口域名, ...(备用域名 || [])]
     .map(项 => String(项 || '').trim().toLowerCase())
     .filter((项, 索引, 全部) => 项 && 全部.indexOf(项) === 索引);
@@ -4335,7 +4413,7 @@ export function 分配前置域名(列表, 入口域名, 备用域名 = []) {
   }));
 }
 
-export function 压缩节点(节点) {
+function 压缩节点(节点) {
   return [
     节点.ip, 节点.port || 443, 节点.isp || '', 节点.tier || 0, 节点.kind || 'v4',
     节点.latency == null ? null : 节点.latency, 节点.speed || 0, 节点.region || '',
@@ -4345,7 +4423,7 @@ export function 压缩节点(节点) {
   ];
 }
 
-export function 展开节点(项) {
+function 展开节点(项) {
   if (!项) return null;
   if (!Array.isArray(项)) {
     if (!项.ip) return null;
@@ -4391,11 +4469,11 @@ export function 展开节点(项) {
   };
 }
 
-export function 可持久化节点(列表) {
+function 可持久化节点(列表) {
   return (列表 || []).filter(节点 => 节点 && 节点.ip && 节点.tier !== 5 && 节点.kind !== 'domain').slice(0, 80);
 }
 
-export function 持久化摘要(列表) {
+function 持久化摘要(列表) {
   return 短哈希(可持久化节点(列表).map(节点 => [
     节点.tier,
     节点键(节点),
@@ -4405,12 +4483,12 @@ export function 持久化摘要(列表) {
   ].join('|')).join(','));
 }
 
-export function 缓存时间戳(现在, 探测有效, 新鲜毫秒) {
+function 缓存时间戳(现在, 探测有效, 新鲜毫秒) {
   if (探测有效) return 现在;
   return 现在 - 新鲜毫秒 + 2 * 60 * 1000;
 }
 
-export function 判断缓存写入(账本, 现在, 哈希) {
+function 判断缓存写入(账本, 现在, 哈希) {
   const 日 = new Date(现在).toISOString().slice(0, 10);
   const 当前 = 账本 && 账本.day === 日 ? { ...账本 } : { day: 日, writes: 0, lastAt: 0, hash: '' };
   if (!哈希 || 当前.hash === 哈希) return { ok: false, reason: 'same', 账本: 当前 };
@@ -4423,7 +4501,7 @@ export function 判断缓存写入(账本, 现在, 哈希) {
   };
 }
 
-export function 并发映射(列表, 并发, 任务) {
+function 并发映射(列表, 并发, 任务) {
   const 结果 = new Array(列表.length);
   let 游标 = 0;
   const 工人 = async () => {
@@ -4439,11 +4517,11 @@ export function 并发映射(列表, 并发, 任务) {
 
 const 访问账本 = new Map();
 
-export function 重置访问账本() {
+function 重置访问账本() {
   访问账本.clear();
 }
 
-export function 允许访问(种类, 现在, 上限 = 10, 窗口毫秒 = 60000) {
+function 允许访问(种类, 现在, 上限 = 10, 窗口毫秒 = 60000) {
   const 窗口 = Math.floor(现在 / 窗口毫秒);
   const 键 = `${种类}|${窗口}`;
   const 次数 = (访问账本.get(键) || 0) + 1;
@@ -4454,6 +4532,64 @@ export function 允许访问(种类, 现在, 上限 = 10, 窗口毫秒 = 60000) 
     }
   }
   return 次数 <= 上限;
+}
+
+// 仅接受运维端配置的反代域名。这里不解析订阅、URL、用户信息或客户端参数。
+function 解析反代池(配置) {
+  const 项目 = new Map();
+  for (const 行 of String(配置 || '').split(/[\s,;]+/)) {
+    const 匹配 = /^([a-z0-9.-]+)(?::([1-9]\d{0,4}))?(?:#([a-z]{2}))?$/i.exec(行);
+    if (!匹配) continue;
+    const host = 匹配[1].toLowerCase();
+    const port = Number(匹配[2] || 443);
+    if (host.length > 253 || port > 65535 || port === 25) continue;
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(host)) continue;
+    if (/\.(?:local|internal|localhost|lan|home|arpa|onion)$/.test(host)) continue;
+    const key = host + ':' + port;
+    if (!项目.has(key)) 项目.set(key, { host, port, region: (匹配[3] || '').toUpperCase() });
+    if (项目.size === 12) break;
+  }
+  return [...项目.values()];
+}
+
+// 只记当前实例中的建连失败，冷却到期后由真实请求重试。不能据此推断终端可达性。
+const 反代下次尝试 = new Map();
+function 选择反代(列表, 地区, 现在 = Date.now()) {
+  const 评分 = 项 => {
+    const 冷却 = (反代下次尝试.get(项.host + ':' + 项.port) || 0) > 现在;
+    return (冷却 ? 2 : 0) + (地区 && 项.region === 地区 ? 0 : 1);
+  };
+  return 列表.slice().sort((甲, 乙) => 评分(甲) - 评分(乙)).slice(0, 3);
+}
+
+async function 尝试反代(列表, 地区, 建连, 超时 = 1800) {
+  for (const 项 of 选择反代(列表, 地区)) {
+    const 键 = 项.host + ':' + 项.port;
+    let 定时器, 已超时 = false;
+    try {
+      const 连接任务 = Promise.resolve().then(() => 建连(项.host, 项.port));
+      连接任务.then(async 套接字 => {
+        if (已超时) await 套接字.close();
+      }).catch(() => {});
+      const 套接字 = await Promise.race([
+        连接任务,
+        new Promise((_, 拒绝) => {
+          定时器 = setTimeout(() => {
+            已超时 = true;
+            拒绝(new Error('反代建连超时'));
+          }, 超时);
+        })
+      ]);
+      反代下次尝试.delete(键);
+      return 套接字;
+    } catch {
+      if (反代下次尝试.size >= 64) 反代下次尝试.delete(反代下次尝试.keys().next().value);
+      反代下次尝试.set(键, Date.now() + 60000);
+    } finally {
+      clearTimeout(定时器);
+    }
+  }
+  throw new Error('无可连接的反代上游');
 }
 
 let 当前环境 = {};
@@ -4478,6 +4614,30 @@ let 线路入口域名 = '';
 let 线路ECH配置 = '';
 let 线路ECH状态 = 'dns';
 let 线路ECH缓存 = { domain: '', value: '', at: 0 };
+
+// 只列出相关服务和登录端点，避免把全部 Google API 都转交给 Antigravity。
+const 开发工具分流 = [
+  {
+    outbound: '🤖 OpenAI',
+    domain_suffix: ['openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com', 'chatgptusercontent.com']
+  },
+  {
+    outbound: '🪐 Antigravity',
+    domain_suffix: ['antigravity.google', 'antigravity.google.com'],
+    domain: [
+      'antigravity.googleapis.com', 'cloudcode-pa.googleapis.com',
+      'daily-cloudcode-pa.googleapis.com', 'daily-cloudcode-pa.sandbox.googleapis.com',
+      'generativelanguage.googleapis.com', 'accounts.google.com', 'oauth2.googleapis.com'
+    ]
+  }
+];
+
+function 开发工具规则(圈叉 = false) {
+  return 开发工具分流.flatMap(({ outbound, domain_suffix, domain = [] }) => [
+    ...domain_suffix.map(域名 => [圈叉 ? 'host-suffix' : 'DOMAIN-SUFFIX', 域名, outbound].join(',')),
+    ...domain.map(域名 => [圈叉 ? 'host' : 'DOMAIN', 域名, outbound].join(','))
+  ]);
+}
 
 async function 查询ECH配置(域名) {
   const 控制器 = new AbortController();
@@ -4578,7 +4738,8 @@ function 读取当前线路选项() {
 
 function 线路缓存键(选项, 自定义摘要) {
   return [
-    'stable7',
+    'stable7-multiline',
+    允许公共多线源() ? 1 : 0,
     选项.region,
     选项.mobile ? 1 : 0,
     选项.unicom ? 1 : 0,
@@ -4587,7 +4748,7 @@ function 线路缓存键(选项, 自定义摘要) {
     选项.ipv6 ? 1 : 0,
     选项.anchor ? 1 : 0,
     选项.probe ? 1 : 0,
-    选项.pool.join(','),
+    短哈希(选项.pool.join(',')),
     自定义摘要
   ].join('|');
 }
@@ -4664,10 +4825,28 @@ async function 拉取优选文本(网址) {
   try {
     const 响应 = await fetch(网址, {
       signal: 控制器.signal,
+      redirect: 'error',
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
-    if (!响应.ok) return '';
-    const 文本 = await 响应.text();
+    const 上限 = 256 * 1024;
+    if (!响应.ok || !响应.body || Number(响应.headers.get('content-length')) > 上限) {
+      await 响应.body?.cancel();
+      return '';
+    }
+    const 读 = 响应.body.getReader();
+    const 解码 = new TextDecoder();
+    let 文本 = '', 字节数 = 0;
+    for (;;) {
+      const { done, value } = await 读.read();
+      if (done) break;
+      字节数 += value.byteLength;
+      if (字节数 > 上限) {
+        await 读.cancel();
+        return '';
+      }
+      文本 += 解码.decode(value, { stream: true });
+    }
+    文本 += 解码.decode();
     if (!文本 || /<!doctype html|<html/i.test(文本)) return '';
     return 文本;
   } catch (错误) {
@@ -4763,7 +4942,7 @@ async function 探测握手(主机, 端口, 超时毫秒) {
 async function 测活候选(候选, 选项) {
   if (!选项.probe) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
   // 只抽查前几名，确认是不是 TLS。超时仍保留原 443，避免一次探测把订阅改成全员 8443 或删空。
-  const 样本 = (候选 || []).filter(节点 => 节点 && 节点.kind !== 'domain' && (节点.pinned || 位于云墙网段(节点.ip))).slice(0, 8);
+  const 样本 = 挑选测活样本((候选 || []).filter(节点 => 节点 && (节点.pinned || 位于云墙网段(节点.ip))), 8);
   if (!样本.length) return 应用握手结果(候选, [], 选项, true);
   const 首轮 = await 并发映射(样本, 3, async 节点 => {
     const 端口 = 规范云墙端口(节点.port, !!节点.pinned);
@@ -4873,12 +5052,18 @@ function 运营商仍启用(名称, 选项) {
   return true;
 }
 
+function 允许公共多线源() {
+  return 开关值(当前环境.OPT_MULTILINE, true);
+}
+
 async function 拉取远程优选(选项) {
   const 任务 = [];
   if (启用优选地址) {
+    const 已调度 = new Set();
     for (const 来源 of 主力优选源) {
       const 运营商列 = (来源.isps || []).filter(名称 => 运营商仍启用(名称, 选项));
       if (!运营商列.length) continue;
+      已调度.add(来源.url);
       任务.push(() => 拉取并解析(来源.url, {
         tier: 来源.relay ? 2 : 1,
         fallbackName: 来源.relay ? '优选中转' : '优选IP',
@@ -4897,8 +5082,17 @@ async function 拉取远程优选(选项) {
         return 输出;
       }));
     }
+    if (允许公共多线源() && 选项.ipv4) {
+      const 源 = 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt';
+      已调度.add(源);
+      任务.push(async () => 解析多线测速文本(await 拉取优选文本(源)));
+    }
     for (const 网址 of 选项.pool) {
-      任务.push(() => 拉取并解析(网址, { tier: 1, fallbackName: '优选IP', prefer: 'isp', maxLines: 40 }).then(列表 => 标成社区节点(列表)));
+      const 来源 = 解析优选源(网址);
+      if (!来源 || 已调度.has(来源.url) || !运营商仍启用(来源.isp, 选项)) continue;
+      任务.push(() => 拉取并解析(来源.url, {
+        tier: 1, fallbackName: 来源.isp || '优选IP', prefer: 'isp', maxLines: 100
+      }).then(列表 => 标成社区节点(列表.filter(项 => 项.kind !== 'domain'))));
     }
     if (选项.v6policy !== 'off' && 选项.ipv6) {
       任务.push(() => 拉取并解析(六版优选源, { tier: 3, fallbackName: 'IPv6优选', prefer: 'isp', maxLines: 30 }).then(列表 => 标成社区节点(列表.filter(项 => 项.kind === 'v6').slice(0, 8))));
@@ -5038,6 +5232,27 @@ function 处理访客边界(请求, 环境 = {}) {
   const 上限 = 是订阅 ? 10 : 30;
   if (!允许访问(是订阅 ? 'sub' : 'page', Date.now(), 上限)) return 安静页面(429);
   return null;
+}
+
+// 自有池一经配置，解析失败也不降级到未知的第三方。未配置则沿用 p 和原地区选择。
+// 默认 CF 模式从原有内置池抽取不同地址，避免失败后重复拨号。
+function 取反代池(环境, 回退, 地区) {
+  const 配置 = String(环境.PROXYIP_POOL || '').trim();
+  if (配置) return 解析反代池(配置);
+  if (回退 || (地区 && 地区 !== 'CF')) return null;
+  const 起点 = Math.floor(Math.random() * 官方直连地址.length);
+  return 官方直连地址.slice(起点).concat(官方直连地址.slice(0, 起点))
+    .map(host => ({ host, port: 443, region: 'CF' }));
+}
+
+async function 建立回退连接(列表, 自定义地址, 地区, 匹配, 端口, 建连) {
+  if (列表) return 尝试反代(列表, 匹配 ? 地区 : '', 建连);
+  if (自定义地址) {
+    const 目标 = 解析地址值端口(自定义地址);
+    return 建连(目标.address, 目标.port || 端口);
+  }
+  const 备用 = await 获取值备用地址(地区, 匹配);
+  return 建连(备用.domain, 备用.port);
 }
 
 async function 处理订阅请求(请求507, 用户506, 网址505 = null) {
@@ -5706,7 +5921,11 @@ async function 处理值值384(地址类型383, 主机, 端口数字, 原始数�
   const 实际地区匹配 = 请求值380 !== null ? 请求值380 : 启用地区匹配;
   const 实际代理配置 = 请求代理配置 || 已解析代理5配置;
   const 实际代理已启用 = 请求代理配置 ? true : 是否代理已启用;
+/* ROUTE_OPT_START ws-pool */
+  if (仅走代理 && !实际代理已启用) return 关闭套接字值(网页套接字382);
+  const 反代列表 = 取反代池(当前环境, 实际回退, 实际地区);
   const 值数据378 = 处理值值8数组(原始数据);
+/* ROUTE_OPT_END ws-pool */
   async function 连接值发送(地址377, 端口376, 值代理 = false) {
     // 走代理时首包交给握手函数在释放写入器前发出，避免换写入器导致连接被重置
     const 远程值375 = 值代理 ? await 处理值代理连接(地址类型383, 地址377, 端口376, 实际代理配置, 请求值379, 值数据378) : await 连接值套接字(地址377, 端口376, 请求值379, 传输连接竞速数);
@@ -5746,64 +5965,33 @@ async function 处理值值384(地址类型383, 主机, 端口数字, 原始数�
       }
     });
   }
+/* ROUTE_OPT_START ws-retry */
   async function 处理重试连接() {
-    // 只走代理：不回落到直连或备用地址，避免出口 IP 泄漏
-    if (仅走代理 && 实际代理已启用) {
-      关闭套接字值(网页套接字382);
-      return;
-    }
+    if (仅走代理) return 关闭套接字值(网页套接字382);
     if (启用代理降级 && 实际代理已启用) {
       try {
-        const {
-          remoteSock: 代理套接字,
-          writer: 代理写入器
-        } = await 连接值发送(主机, 端口数字, true);
-        处理值远程(代理套接字, 代理写入器, null);
+        const {remoteSock, writer} = await 连接值发送(主机, 端口数字, true);
+        处理值远程(remoteSock, writer, null);
         return;
-      } catch (代理错误) {
-        let 备用主机365, 备用端口364;
-        if (实际回退 && 实际回退.trim()) {
-          const 已解析363 = 解析地址值端口(实际回退);
-          备用主机365 = 已解析363.address;
-          备用端口364 = 已解析363.port || 端口数字;
-        } else {
-          const 值备用地址362 = await 获取值备用地址(实际地区, 实际地区匹配);
-          备用主机365 = 值备用地址362 ? 值备用地址362.domain : 主机;
-          备用端口364 = 值备用地址362 ? 值备用地址362.port : 端口数字;
-        }
-        try {
-          const {
-            remoteSock: 回退套接字361,
-            writer: 回退写入器360
-          } = await 连接值发送(备用主机365, 备用端口364, false);
-          处理值远程(回退套接字361, 回退写入器360, null);
-        } catch (回退错误359) {
-          关闭套接字值(网页套接字382);
-        }
-      }
-    } else {
-      let 备用主机, 备用端口;
-      if (实际回退 && 实际回退.trim()) {
-        const 已解析 = 解析地址值端口(实际回退);
-        备用主机 = 已解析.address;
-        备用端口 = 已解析.port || 端口数字;
-      } else {
-        const 值备用地址 = await 获取值备用地址(实际地区, 实际地区匹配);
-        备用主机 = 值备用地址 ? 值备用地址.domain : 主机;
-        备用端口 = 值备用地址 ? 值备用地址.port : 端口数字;
-      }
-      try {
-        const {
-          remoteSock: 回退套接字,
-          writer: 回退写入器
-        } = await 连接值发送(备用主机, 备用端口, 实际代理已启用);
-        处理值远程(回退套接字, 回退写入器, null);
-      } catch (回退错误) {
-        关闭套接字值(网页套接字382);
-      }
+      } catch {}
+    }
+    let 套接字, 写入器;
+    try {
+      const 建连 = 实际代理已启用 && !启用代理降级
+        ? (地址, 端口) => 处理值代理连接(地址类型383, 地址, 端口, 实际代理配置, 请求值379, null)
+        : (地址, 端口) => 连接值套接字(地址, 端口, 请求值379, 1);
+      套接字 = await 建立回退连接(反代列表, 实际回退, 实际地区, 实际地区匹配, 端口数字, 建连);
+      if (网页套接字382.readyState !== 1) throw new Error('客户端已断开');
+      写入器 = 套接字.writable.getWriter();
+      if (值数据378.byteLength) await 写入器.write(值数据378);
+      处理值远程(套接字, 写入器, null);
+    } catch {
+      try { 写入器?.releaseLock(); } catch {}
+      try { await 套接字?.close(); } catch {}
+      关闭套接字值(网页套接字382);
     }
   }
-  try {
+/* ROUTE_OPT_END ws-retry */  try {
     // 首跳是否走代理：只走代理 → 必走；优先直连 → 不走；其余按代理是否配置
     const 首跳走代理 = 仅走代理 && 实际代理已启用 ? true : 启用代理降级 ? false : 实际代理已启用;
     const {
@@ -6623,7 +6811,7 @@ async function 处理订阅值(请求241, 用户240 = null) {
       customIPModeDisabled: '自定义IP模式，地区选择已禁用',
       manualRegion: '手动指定地区',
       manualRegionDesc: ' (手动指定)',
-      proxyIPAvailable: 解码64('MTAvMTAg5Y+v55SoIChQcm94eUlQ5Z+f5ZCN6aKE6K6+5Y+v55SoKQ=='),
+      proxyIPAvailable: '已配置，连接时验证',
       smartSelection: '智能就近选择中',
       sameRegionIP: '同地区IP可用 (1个)',
       cloudflareDetection: 解码64('5a6Y5pa555u06L+e'),
@@ -6780,7 +6968,7 @@ async function 处理订阅值(请求241, 用户240 = null) {
       customIPModeDisabled: 'حالت IP سفارشی، انتخاب منطقه غیرفعال است',
       manualRegion: 'تعیین منطقه دستی',
       manualRegionDesc: ' (تعیین دستی)',
-      proxyIPAvailable: 解码64('MTAvMTAg2K/YsSDYr9iz2KrYsdizICjYr9in2YXZhtmHINm+24zYtOKAjNmB2LHYtiBQcm94eUlQINiv2LEg2K/Ys9iq2LHYsyDYp9iz2Kop'),
+      proxyIPAvailable: 'Configured, not yet tested',
       smartSelection: 'انتخاب هوشمند نزدیک در حال انجام است',
       sameRegionIP: 'IP هم‌منطقه در دسترس است (1)',
       cloudflareDetection: 'اتصال مستقیم رسمی',
@@ -8307,7 +8495,7 @@ input[type="checkbox"] {
                                         <span>自定义节点合并默认池</span>
                                     </label>
                                 </div>
-                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">持续拉取 BestCF 的电信、移动实测地址。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
+                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">合并 BestCF 与多线测速结果，优先保留跨网段高速节点。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
                                 <div style="display: flex; flex-wrap: wrap; gap: 12px;">
                                     <div style="min-width: 120px; flex: 1;">
                                         <label style="display: block; margin-bottom: 6px; color: #00f0ff;">下发数量</label>
@@ -8336,8 +8524,8 @@ input[type="checkbox"] {
                                     </div>
                                 </div>
                                 <div style="margin-top: 12px;">
-                                    <label style="display: block; margin-bottom: 6px; color: #00f0ff;">兜底优选池 URL</label>
-                                    <textarea id="optPool" rows="3" placeholder="留空即可。额外地址只有落在 Cloudflare 网段才会进入订阅，每行一个 https 地址，最多 6 个" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
+                                    <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
+                                    <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信、#移动、#联通 或 #多线" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
                                 </div>
                                 <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">优选结果超过 10 分钟会在后台更新，6 小时内仍先用上一份。明确拒绝 TLS 的地址、连续失败和 Cloudflare 网段以外的地址不会出现在订阅里。探测超时仍保留原 443。</small>
                             </div>
@@ -8855,7 +9043,7 @@ async function 检查系统状态() {
         customIPModeDisabled: '自定义IP模式，地区选择已禁用',
         manualRegion: '手动指定地区',
         manualRegionDesc: ' (手动指定)',
-        proxyIPAvailable: '${解码64('MTAvMTAg5Y+v55SoIChQcm94eUlQ5Z+f5ZCN6aKE6K6+5Y+v55SoKQ==')}',
+        proxyIPAvailable: '已配置，连接时验证',
         smartSelection: '智能就近选择中',
         sameRegionIP: '同地区IP可用 (1个)',
         cloudflareDetection: '${解码64('5a6Y5pa555u06L+e')}',
@@ -8888,7 +9076,7 @@ async function 检查系统状态() {
         customIPModeDisabled: 'حالت IP سفارشی، انتخاب منطقه غیرفعال است',
         manualRegion: 'تعیین منطقه دستی',
         manualRegionDesc: ' (تعیین دستی)',
-        proxyIPAvailable: '${解码64('MTAvMTAg2K/YsSDYr9iz2KrYsdizICjYr9in2YXZhtmHINm+24zYtOKAjNmB2LHYtiBQcm94eUlQINiv2LEg2K/Ys9iq2LHYsyDYp9iz2Kop')}',
+        proxyIPAvailable: 'Configured, not yet tested',
         smartSelection: 'انتخاب هوشمند نزدیک در حال انجام است',
         sameRegionIP: 'IP هم‌منطقه در دسترس است (1)',
         cloudflareDetection: 'اتصال مستقیم رسمی',
@@ -8903,7 +9091,17 @@ async function 检查系统状态() {
     try {
       const 响应20168 = await fetch(window.location.pathname + '/region');
       const 数据20167 = await 响应20168.json();
+/* ROUTE_OPT_START pool-panel */
+      if (数据20167.region === 'POOL') {
+        值值20179.textContent = '自有反代池';
+        地区状态.textContent = '按地区优先，建连失败时切换';
+        if (备用状态) 备用状态.textContent = '有效配置 ' + 数据20167.upstreamCount + ' 项，未预先测速';
+        if (当前地址) 当前地址.textContent = '上游地址仅保存在服务端';
+        if (地区值) 地区值.textContent = '每次最多尝试 3 项';
+        return;
+      }
       if (数据20167.region === 'CUSTOM') {
+/* ROUTE_OPT_END pool-panel */
         是否自定义地址值 = true;
         值地区20169 = 'CUSTOM';
 
@@ -11104,49 +11302,29 @@ async function 连接值远程扩展超文本(首包, 请求值扩展 = null) {
   const 端口 = 首包.port;
   const 直连 = async (地址, 端口值) => 连接值套接字(地址, 端口值, 请求值扩展, 传输连接竞速数);
   const 走代理 = async (地址, 端口值) => 处理值代理连接(地址类型_网址, 地址, 端口值, 已解析代理5配置, 请求值扩展, null);
-  // 计算回退目标：优先 p（回退地址），否则按 wk/rm 取地区匹配备用地址
-  const 取回退目标 = async () => {
-    if (回退地址 && 回退地址.trim()) {
-      const 已解析 = 解析地址值端口(回退地址);
-      return {
-        address: 已解析.address,
-        port: 已解析.port || 端口
-      };
-    }
-    const 备用 = await 获取值备用地址(当前工作器地区, 启用地区匹配);
-    return 备用 ? {
-      address: 备用.domain,
-      port: 备用.port
-    } : {
-      address: 主机,
-      port: 端口
-    };
-  };
-  const 首跳走代理 = 仅走代理 && 是否代理已启用 ? true : 启用代理降级 ? false : 是否代理已启用;
+/* ROUTE_OPT_START xhttp-retry */
+  if (仅走代理 && !是否代理已启用) return null;
+  const 反代列表 = 取反代池(当前环境, 回退地址, 当前工作器地区);
+  const 首跳走代理 = 是否代理已启用 && (仅走代理 || !启用代理降级);
+  let 套接字;
   try {
-    const 套接字 = 首跳走代理 ? await 走代理(主机, 端口) : await 直连(主机, 端口);
-    return 装配扩展超文本连接(首包, 套接字);
-  } catch (首跳错误) {
-    // 只走代理：首跳失败不回落直连，避免出口 IP 泄漏
-    if (仅走代理 && 是否代理已启用) return null;
-    try {
-      if (启用代理降级 && 是否代理已启用) {
-        try {
-          const 代理套接字 = await 走代理(主机, 端口);
-          return 装配扩展超文本连接(首包, 代理套接字);
-        } catch (代理错误) {
-          const 回退 = await 取回退目标();
-          const 回退套接字 = await 直连(回退.address, 回退.port);
-          return 装配扩展超文本连接(首包, 回退套接字);
-        }
+    套接字 = await (首跳走代理 ? 走代理 : 直连)(主机, 端口);
+  } catch {
+    if (仅走代理) return null;
+    if (启用代理降级 && 是否代理已启用) {
+      try { 套接字 = await 走代理(主机, 端口); } catch {}
+    }
+    if (!套接字) {
+      const 建连 = 首跳走代理 ? 走代理 : (地址, 目标端口) => 连接值套接字(地址, 目标端口, 请求值扩展, 1);
+      try {
+        套接字 = await 建立回退连接(反代列表, 回退地址, 当前工作器地区, 启用地区匹配, 端口, 建连);
+      } catch {
+        return null;
       }
-      const 回退 = await 取回退目标();
-      const 回退套接字 = 是否代理已启用 ? await 走代理(回退.address, 回退.port) : await 直连(回退.address, 回退.port);
-      return 装配扩展超文本连接(首包, 回退套接字);
-    } catch (回退错误) {
-      return null;
     }
   }
+  return 装配扩展超文本连接(首包, 套接字);
+/* ROUTE_OPT_END xhttp-retry */
 }
 async function 处理扩展超文本客户端(主体128, 唯一标识, 请求值扩展 = null) {
   if (值值197 >= 上限值) {
@@ -11168,9 +11346,12 @@ async function 处理扩展超文本客户端(主体128, 唯一标识, 请求值
       return null;
     }
     const 远程连接 = await 连接值远程扩展超文本(本地值125, 请求值扩展);
+/* ROUTE_OPT_START xhttp-release */
     if (远程连接 === null) {
+      本地值126();
       return null;
     }
+/* ROUTE_OPT_END xhttp-release */
     const 连接值 = Promise.race([(async () => {
       try {
         await 远程连接.downloader.done;

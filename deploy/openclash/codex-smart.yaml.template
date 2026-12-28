@@ -75,12 +75,31 @@ proxy-groups:
     interval: 900
     tolerance: 100
     lazy: true
+  - name: "🛰 Antigravity 测速"
+    type: url-test
+    use:
+      - codex-local
+    url: https://antigravity.google/
+    expected-status: "200-399"
+    interval: 900
+    tolerance: 100
+    lazy: true
   - name: "🤖 OpenAI"
     type: select
     proxies:
-      - "⚡ 自动选择"
       - "🧠 Codex智能"
+      - "⚡ 自动选择"
       - DIRECT
+    use:
+      - codex-local
+  - name: "🪐 Antigravity"
+    type: select
+    proxies:
+      - "🛰 Antigravity 测速"
+      - "⚡ 自动选择"
+      - DIRECT
+    use:
+      - codex-local
   - name: "🚀 节点选择"
     type: select
     proxies:
@@ -88,12 +107,22 @@ proxy-groups:
       - DIRECT
 
 rules:
-  - DOMAIN-KEYWORD,openai,🤖 OpenAI
-  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI
   - DOMAIN-SUFFIX,openai.com,🤖 OpenAI
   - DOMAIN-SUFFIX,chatgpt.com,🤖 OpenAI
   - DOMAIN-SUFFIX,oaistatic.com,🤖 OpenAI
   - DOMAIN-SUFFIX,oaiusercontent.com,🤖 OpenAI
+  - DOMAIN-SUFFIX,chatgptusercontent.com,🤖 OpenAI
+  - DOMAIN-SUFFIX,antigravity.google,🪐 Antigravity
+  - DOMAIN-SUFFIX,antigravity.google.com,🪐 Antigravity
+  - DOMAIN,antigravity.googleapis.com,🪐 Antigravity
+  - DOMAIN,cloudcode-pa.googleapis.com,🪐 Antigravity
+  - DOMAIN,daily-cloudcode-pa.googleapis.com,🪐 Antigravity
+  - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com,🪐 Antigravity
+  - DOMAIN,generativelanguage.googleapis.com,🪐 Antigravity
+  - DOMAIN,accounts.google.com,🪐 Antigravity
+  - DOMAIN,oauth2.googleapis.com,🪐 Antigravity
+  - DOMAIN-KEYWORD,openai,🤖 OpenAI
+  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI
   - DOMAIN-SUFFIX,github.com,🤖 OpenAI
   - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI
   - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI

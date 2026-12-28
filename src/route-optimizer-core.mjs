@@ -26,7 +26,7 @@ export const 主力优选源 = [
 export const 优选域名源 = 'https://bestcf.pages.dev/domain/all.txt';
 export const 六版优选源 = 'https://bestcf.pages.dev/cfyes/ipv6.txt';
 export const 运营商顺序 = ['电信', '移动', '联通', '多线', '中转', '其他'];
-export const 主力节拍 = ['电信', '移动', '电信', '移动', '联通', '中转', '其他'];
+export const 主力节拍 = ['电信', '移动', '电信', '移动', '联通', '多线', '中转', '其他'];
 export const 自动测速网址 = 'https://www.gstatic.com/generate_204';
 export const 云墙安全端口 = [443, 2053, 2083, 2087, 2096, 8443];
 export const 云墙明文端口 = [80, 8080, 8880, 2052, 2082, 2086, 2095];
@@ -131,26 +131,29 @@ export function 整理地区(值) {
   return ['HK', 'TW', 'JP', 'SG', 'US', 'KR', 'DE'].includes(文本) ? 文本 : 'all';
 }
 
-export function 是安全优选网址(值) {
+// OPT_POOL 的片段只在本地标记测速运营商，不转发给远端。
+export function 解析优选源(值) {
   try {
     const 网址 = new URL(String(值).trim());
-    if (网址.protocol !== 'https:') return false;
-    const 主机 = 网址.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!主机 || 主机 === 'localhost' || 主机.endsWith('.local') || 主机 === 'metadata.google.internal') return false;
-    if (主机 === '::1' || 主机 === '0.0.0.0') return false;
-    const 四版 = 主机.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (四版) {
-      const 段 = 四版.slice(1).map(Number);
-      if (段.some(节 => 节 > 255)) return false;
-      if (段[0] === 10 || 段[0] === 127 || 段[0] === 0) return false;
-      if (段[0] === 169 && 段[1] === 254) return false;
-      if (段[0] === 192 && 段[1] === 168) return false;
-      if (段[0] === 172 && 段[1] >= 16 && 段[1] <= 31) return false;
+    if (网址.protocol !== 'https:' || 网址.username || 网址.password) return null;
+    const 主机 = 网址.hostname.toLowerCase().replace(/^\[|\]$|\.$/g, '');
+    const 种类 = 地址种类(主机);
+    if (种类 === 'domain') {
+      if (/\.(localhost|local|internal)$/.test(主机)) return null;
+    } else {
+      if (!是公网地址(主机)) return null;
+      if (种类 === 'v6' && !位于六版网段(主机, '2000::/3')) return null;
     }
-    return true;
+    const 标签 = decodeURIComponent(网址.hash.slice(1));
+    网址.hash = '';
+    return { url: 网址.href, isp: ['电信', '移动', '联通', '多线'].includes(标签) ? 标签 : '' };
   } catch (错误) {
-    return false;
+    return null;
   }
+}
+
+export function 是安全优选网址(值) {
+  return !!解析优选源(值);
 }
 
 export function 解析独立入口配置(值, 当前域名 = '') {
@@ -178,11 +181,14 @@ export function 解析独立入口配置(值, 当前域名 = '') {
 }
 
 export function 整理兜底池(值) {
-  return String(值 || '')
-    .split(/[\n,;]+/)
-    .map(项 => 项.trim())
-    .filter(是安全优选网址)
-    .slice(0, 6);
+  const 来源 = new Map();
+  for (const 行 of String(值 || '').split(/[\n,;]+/)) {
+    const 项 = 解析优选源(行);
+    if (!项 || 来源.has(项.url)) continue;
+    来源.set(项.url, 行.trim());
+    if (来源.size >= 6) break;
+  }
+  return [...来源.values()];
 }
 
 export function 整理线路选项(输入 = {}) {
@@ -342,6 +348,7 @@ function 识别地区(文本) {
   for (const [码, 名称] of Object.entries(地区中文)) {
     if (原文.includes(名称)) return { 名: 名称, 码 };
   }
+  if (/\b(LAX|SJC|SEA|ORD|IAD|DFW|ATL|MIA|EWR|DEN)\b/i.test(原文)) return { 名: 地区中文.US, 码: 'US' };
   const 码表 = { HKG: 'HK', TPE: 'TW', NRT: 'JP', HND: 'JP', KIX: 'JP', SIN: 'SG', ICN: 'KR', FRA: 'DE', HK: 'HK', TW: 'TW', JP: 'JP', SG: 'SG', US: 'US', KR: 'KR', DE: 'DE' };
   const 匹配 = 原文.toUpperCase().match(/\b(HKG|TPE|NRT|HND|KIX|SIN|ICN|FRA|HK|TW|JP|SG|US|KR|DE)\b/);
   if (!匹配) return null;
@@ -418,13 +425,68 @@ export function 解析速度(备注) {
   return 简写 ? Number(简写[1]) : 0;
 }
 
+function 实测高速节点(ip, latency, speed, isp, 机房, tier = 1) {
+  if (!Number.isFinite(speed) || speed < 1 || !Number.isFinite(latency) || latency <= 0) return null;
+  if (!位于云墙网段(ip)) return null;
+  const kind = 地址种类(ip);
+  if (kind === 'v4' && ip.split('.').some(段 => String(Number(段)) !== 段)) return null;
+  return { ip, port: 443, isp, kind, tier, speed, latency, sourced: true, region: 识别地区(机房)?.码 || '' };
+}
+
+// 仅解析指定的测速格式，不传递外部名称、域名或其他配置。每个 /24 只取最快的一个。
+export function 解析多线测速文本(文本) {
+  const 最快 = new Map();
+  const 格式 = /^((?:\d{1,3}\.){3}\d{1,3}):443#CF筛选\s*\|\s*(\d+(?:\.\d+)?)ms\s*\|\s*丢包0(?:\.0+)?%\s*\|\s*速度(\d+(?:\.\d+)?)MB\/s\s*(?:\||$)/;
+  for (const 行 of String(文本 || '').split(/\r?\n/, 200)) {
+    const 项 = 行.trim().match(格式);
+    if (!项) continue;
+    const 机房 = 行.match(/\|\s*机房([A-Z]{3})\s*(?:\||$)/)?.[1];
+    const 节点 = 实测高速节点(项[1], Number(项[2]), Number(项[3]), '多线', 机房);
+    if (!节点) continue;
+    const 键 = 四版前缀(节点.ip);
+    if (!最快.has(键) || 比较优选(节点, 最快.get(键)) < 0) 最快.set(键, 节点);
+  }
+  return [...最快.values()].sort(比较优选).slice(0, 12);
+}
+
+// CloudflareSpeedTest result.csv 的列均为简单标量。按表头认列，避免把 Mbps 当作 MB/s。
+function 测速字段(行) {
+  return 行.split(',').map(值 => 值.trim().replace(/^"([^"]*)"$/, '$1'));
+}
+
+function 测速表头(行) {
+  if (!行.includes(',')) return null;
+  const 列 = 测速字段(行).map(值 => 值.replace(/\s+/g, '').toLowerCase());
+  const 寻列 = (...名称) => 列.findIndex(值 => 名称.includes(值));
+  const ip = 寻列('ip地址', 'ipaddress', 'ip');
+  const loss = 寻列('丢包率', 'lossrate', 'packetloss');
+  const latency = 寻列('平均延迟', '平均延迟(ms)', 'avglatency', 'avglatency(ms)', 'averagelatency');
+  const speed = 寻列('下载速度(mb/s)', 'downloadspeed(mb/s)');
+  const colo = 寻列('地区码', '数据中心', 'datacenter', 'colo');
+  if ([ip, loss, latency, speed].some(索引 => 索引 < 0)) return null;
+  return { ip, loss, latency, speed, colo };
+}
+
+function 解析测速行(行, 表头, 配置) {
+  const 列 = 测速字段(行);
+  const ip = 列[表头.ip];
+  if (!/^0(?:\.0+)?%?$/.test(列[表头.loss])) return null;
+  const 读取数值 = 值 => /^\d+(?:\.\d+)?$/.test(值) ? Number(值) : NaN;
+  const speed = 读取数值(列[表头.speed]);
+  const latency = 读取数值(列[表头.latency]);
+  const isp = ['电信', '移动', '联通', '多线'].includes(配置.fallbackName) ? 配置.fallbackName : '多线';
+  return 实测高速节点(ip, latency, speed, isp, 列[表头.colo], 配置.tier);
+}
+
 export function 解析优选文本(文本, 配置 = {}) {
   const 上限 = 配置.maxLines || 80;
   const 结果 = [];
-  const 行列表 = String(文本 || '').split(/\r?\n/);
-  for (const 行 of 行列表) {
+  const 行列表 = String(文本 || '').trim().split(/\r?\n/);
+  const 表头 = 测速表头(行列表[0]);
+  for (let 索引 = 表头 ? 1 : 0; 索引 < 行列表.length; 索引++) {
     if (结果.length >= 上限) break;
-    const 节点 = 解析优选行(行, 配置);
+    const 行 = 行列表[索引];
+    const 节点 = 表头 ? 解析测速行(行, 表头, 配置) : 解析优选行(行, 配置);
     if (节点) 结果.push(节点);
   }
   return 结果;
@@ -445,6 +507,7 @@ export function 比较优选(甲, 乙) {
   }
   const 甲速 = Number(甲.speed) || 0;
   const 乙速 = Number(乙.speed) || 0;
+  if ((甲速 >= 1) !== (乙速 >= 1)) return 甲速 >= 1 ? -1 : 1;
   if (甲速 > 0 && 乙速 > 0 && 甲速 !== 乙速) return 乙速 - 甲速;
   const 甲延迟 = 甲.latency == null ? 1e9 : 甲.latency;
   const 乙延迟 = 乙.latency == null ? 1e9 : 乙.latency;
@@ -701,33 +764,18 @@ export function 保留可用速度(列表, 每家 = 4) {
       结果.push(...节点列);
       continue;
     }
-    const 排序 = 节点列.slice().sort(比较优选);
-    const 稳定 = 排序.filter(节点 => !节点.relay && (Number(节点.failureStreak) || 0) < 2 && (节点.pinned || 位于云墙网段(节点.ip)));
-    if (键 === '电信' || 键 === '移动') {
-      const 选出 = [];
-      const 已见 = new Set();
-      const 测速 = 稳定.filter(节点 => 节点.speed >= 1);
-      const 精选 = 稳定.filter(节点 => !(节点.speed >= 1));
-      收入不重复(选出, 已见, 测速, 12);
-      收入不重复(选出, 已见, 精选, 6);
-      结果.push(...选出);
-      continue;
+    const 稳定 = 合并去重(节点列.filter(节点 => !节点.relay && 稳定可下发(节点)));
+    const 主力 = 键 === '电信' || 键 === '移动';
+    if (主力 || 键 === '联通' || 键 === '多线') {
+      const 高速上限 = 主力 ? 24 : 键 === '多线' ? 12 : 6;
+      const 高速 = 分散优选(稳定.filter(节点 => 节点.speed >= 1), 高速上限);
+      const 备用 = 分散优选(稳定.filter(节点 => !(节点.speed >= 1)), 主力 ? 6 : 2);
+      结果.push(...高速, ...备用);
+    } else {
+      结果.push(...分散优选(稳定, Math.min(上限, 2)));
     }
-    结果.push(...稳定.slice(0, 键 === '联通' ? 2 : Math.min(上限, 2)));
   }
   return 结果;
-}
-
-function 收入不重复(目标, 已见, 候选, 数量) {
-  let 已加 = 0;
-  for (const 节点 of 候选 || []) {
-    if (已加 >= 数量) return;
-    const 键 = 节点键(节点);
-    if (已见.has(键)) continue;
-    已见.add(键);
-    目标.push(节点);
-    已加++;
-  }
 }
 
 function 有实测依据(节点) {

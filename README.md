@@ -1,4 +1,6 @@
-这是自动升级。订阅生成已套上线路优化：持续拉取 BestCF 上的优质电信、移动节点，只下发 Cloudflare 网段里的地址。Clash、Surge、Loon、Quantumult X 和 sing-box 订阅都带「⚡ 自动选择」，默认按延迟挑当前最快的节点。从 cfnew 同步新版本后，工作流会重新套用这套补丁。
+# iam5 线路优化
+
+默认合并 BestCF 和多线测速结果，自动筛选的 IP 只采用 Cloudflare 网段。Clash、Surge、Loon、Quantumult X 和 sing-box 订阅都带「⚡ 自动选择」，默认按延迟挑当前最快的节点。从 cfnew 同步新版本后，工作流会重新套用这套补丁。
 
 > **⚠️ 重要：部署后请将兼容日期设置为 `2026-01-20`**
 >
@@ -17,6 +19,39 @@
 >
 > 这个设置只用改一次，之后每 6 小时的自动同步不会动它。
 
+## 新版配置与验收
+
+部署后刷新客户端订阅。Cloudflare 的兼容日期、KV 绑定和现有环境变量继续在控制台管理。生产环境应设置自己生成的私密 `U`（UUID），不要沿用源码里的示例值。以下设置都可选。
+
+### 高速候选与实测列表
+
+- 默认新增 [cf-ip-screener 的公开测速结果](https://github.com/200111226011qw-debug/cf-ip-screener/tree/main/result)。仅解析 `clean-ips.txt` 的数值和机房码，不导入外部订阅或凭据。仅接受 Cloudflare 网段、443、零丢包、正延迟、至少 1 MB/s 的记录，每个 IPv4 /24 取最快一条，最多 12 条。设 `OPT_MULTILINE=no` 可关闭该来源。公开测速反映的是来源所在网络。
+- 支持 [CloudflareSpeedTest](https://github.com/XIU2/CloudflareSpeedTest) 的 `result.csv`。在“线路优化 → 额外测速源”或 `OPT_POOL` 中每行填一个受信任的 HTTPS 直链，如 `https://speed.example.org/result.csv#电信`。标签可用电信、移动、联通、多线，CSV 默认多线。片段不会发送给来源。最多 6 个不同地址，每份最多 256 KiB，不跟随重定向。不要填写含凭据的 URL。
+- 电信和移动的高速候选上限分别从 12 增至 24，联通增加到 6。总下发上限仍默认 36，需要更多时可将 `OPT_LIMIT` 设为 48 或 60（范围 8–120）。按运营商交错抽查最多 8 个入口。自定义节点独占时不读取公共测速源。
+- `X-Opt` 中的 `pool` 为候选池大小，`selected` 为最终选取的非域名入口数，`edge_ok` 仅表示 Worker 端握手成功。不同地区速度和可用性需要从当地客户端复测。
+
+### 自有反向代理池
+
+WebSocket 和 XHTTP 共用 `PROXYIP_POOL` 回退池。上游必须是自己运营或获授权的、能接收原始客户端首包的兼容 TCP 反代。普通网站、HTTP CONNECT、SOCKS 服务不能直接填在这里。仍按原有设置先连接目标或出站代理，在进入备用路径后才使用池。无需新增对外公开的反代 URL。
+
+在 Cloudflare 的变量设置中填写多行，以下为格式示例，请替换为真实域名。只填域名、可选端口和两位地区代码，不要填账号或 URL。
+
+```text
+jp.example.org:443#JP
+sg.example.org:443#SG
+us.example.org:8443#US
+```
+
+- 按域名和端口去重，最多 12 项，默认端口 443。启用地区匹配时优先匹配 `wk`，再按配置顺序尝试。每次最多尝试 3 个上游，单次建连超时 1.8 秒。失败者在当前实例内降权 60 秒。上游连通后只写一次首包，不在池内重放数据。TCP 建连成功不保证应用响应。
+- 未设置此变量时继续使用原有 `p` 和地区回退；默认 CF 模式从已有地址中选取不同候选。配置自有池后，该池优先于 `p`，解析为空或全部失败时停止，不再切到第三方。清空此变量并重新部署可恢复原配置。`qj=only` 要求有效代理，失败时不走直连。
+- 已认证的 `/region` 接口和面板显示有效配置数量，不返回池内主机名。跨地区容灾需要独立上游和独立入口，多个地址不代表多个实际出口。
+
+### Codex 与 Google Antigravity
+
+Clash、Surge、Loon、Quantumult X、sing-box 和 OpenClash 分别使用 `🤖 OpenAI` 和 `🪐 Antigravity` 两组。可分别指定节点。Surge 需启用 Trojan（`et=yes`）。Antigravity 规则包括官网、Cloud Code、生成式语言服务、Google 登录和 OAuth，后两项也会影响其他 Google 应用。通用 Google 规则仍处理其余流量。
+
+OpenClash 模板默认按各自目标测速，可手动切回“⚡ 自动选择”。现有路由器需重新加载模板，订阅刷新不会替换本地 OpenClash 配置。运行 `sh scripts/verify-openclash-codex.sh` 分别检测两个站点。最终请用 Codex 发起一次请求、在 Antigravity 中登录并完成一次补全。站点响应不能证明账号权限、模型服务或全部地区可用。
+
 ## 线路优化
 
 方案参考 [CFNext](https://github.com/PAICNI/CFNext) 的公开做法：用带测速的优选结果挑节点、同一网段不扎堆、443 优先，并在订阅策略组里提供自动选择最快节点。代码是按当前 cfnew 订阅流程单独写的。
@@ -25,7 +60,7 @@
 
 现在每次生成订阅按这个顺序组节点：
 
-1. **持续获取**：默认源是 [BestCF](https://bestcf.pages.dev/) 上的麒麟三网测速、微测、CFYes、vvHan。电信、移动按标签拆开，测速达到 1 MB/s 的地址尽量都留下，每家再补少量只有延迟的地址，并且尽量来自不同 /24；联通只留少量。各源独立超时，任一来源失效不会中断订阅生成。BestCF 标为随机、非实时的运营商接口，以及首页上的专线、地区随机列表，默认不拉取。有下载速度的地址优先于只有延迟的地址；`Mbps` 会先换算成 MB/s，避免和 `mb/s` 混在一起比。
+1. **持续获取**：主力运营商源是 [BestCF](https://bestcf.pages.dev/) 上的麒麟三网测速、微测、CFYes、vvHan。电信、移动按标签拆开，测速达到 1 MB/s 的地址尽量都留下，每家再补少量只有延迟的地址，并且尽量来自不同 /24；联通只留少量。各源独立超时，任一来源失效不会中断订阅生成。BestCF 标为随机、非实时的运营商接口，以及首页上的专线、地区随机列表，默认不拉取。另行合并上述多线测速结果。有下载速度的地址优先于只有延迟的地址；`Mbps` 会先换算成 MB/s，避免和 `mb/s` 混在一起比。
 2. **只留能拨通的地址**：服务器地址必须落在 Cloudflare 网段。用户在面板里钉住的自定义地址按原样保留。私网地址丢弃。
 3. **测活**：下发前只抽查速度靠前的少量地址，确认 443 是不是 TLS。返回明确拒绝的地址不再下发。Worker 内部超时不代表用户网络不通，这些已测速的 Cloudflare 地址仍按原来的 443 下发，不会整池改成 8443，也不会因为没轮到探测就被删掉。连续失败达到 2 次的地址不再下发。
 4. **排序**：同一运营商里，连续失败少、历史成功率高、下载速度快、延迟低的排在前面。电信和移动交替填充。打开「最快节点前置」时，电信、移动、联通各把当前最快的一个放在最前，名字仍是运营商本身。
@@ -71,7 +106,7 @@ sh scripts/configure-openclash-codex.sh 'http://192.168.3.15:8199/sub/all.yaml'
 sh scripts/verify-openclash-codex.sh
 ```
 
-路由器脚本会先用实际 Mihomo 内核校验新配置，再切换并重启；若进程未启动会恢复原配置路径。原配置路径同时记录在 `/etc/openclash/codex-smart.previous-config`。配置通过 `proxy-provider` 每 6 小时读取本地结果。`⚡ 自动选择` 每 600 秒用 gstatic 测速，`🧠 Codex智能` 每 900 秒用 ChatGPT 目标测试、100 ms 容差。OpenAI 组先走自动选择。LightGBM 和训练数据收集关闭，以减少路由器内存和闪存写入。
+路由器脚本会先用实际 Mihomo 内核校验新配置，再切换并重启；若进程未启动会恢复原配置路径。原配置路径同时记录在 `/etc/openclash/codex-smart.previous-config`。配置通过 `proxy-provider` 每 6 小时读取本地结果。`⚡ 自动选择` 每 600 秒用 gstatic 测速，`🧠 Codex智能` 每 900 秒用 ChatGPT 目标测试、100 ms 容差。OpenAI 组先走 Codex 智能，Antigravity 组先按官网测速。LightGBM 和训练数据收集关闭，以减少路由器内存和闪存写入。
 
 GitHub、codeload、release-assets、npm、PyPI、crates、Go、Maven/Gradle 和 NuGet 等 Codex 开发依赖域名也进入 `🤖 OpenAI` 组。Worker 直接生成的 Clash 配置把这个组指到 `⚡ 自动选择`。
 

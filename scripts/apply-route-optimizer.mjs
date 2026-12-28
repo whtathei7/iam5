@@ -1,10 +1,14 @@
+import { 套用反代池 } from './apply-proxy-pool.mjs';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const 根目录 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const 目标 = path.join(根目录, '_worker.js');
-const 核心 = fs.readFileSync(path.join(根目录, 'src/route-optimizer-core.mjs'), 'utf8');
+// workerd 将入口模块的命名导出视作额外处理器。仅源模块保留供测试使用的 export。
+const 核心 = ['route-optimizer-core.mjs', 'proxy-pool.mjs'].map(文件 =>
+  fs.readFileSync(path.join(根目录, 'src', 文件), 'utf8').replace(/^export (?=(?:async )?(?:function|const) )/gm, '')
+).join('\n');
 const 胶水 = fs.readFileSync(path.join(根目录, 'src/route-optimizer-glue.js'), 'utf8');
 const 后台样式 = fs.readFileSync(path.join(根目录, 'src/admin-calm.css'), 'utf8');
 let 源 = fs.readFileSync(目标, 'utf8').replace(/\r\n/g, '\n');
@@ -149,7 +153,7 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                         <span>自定义节点合并默认池</span>
                                     </label>
                                 </div>
-                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">持续拉取 BestCF 的电信、移动实测地址。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
+                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">合并 BestCF 与多线测速结果，优先保留跨网段高速节点。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
                                 <div style="display: flex; flex-wrap: wrap; gap: 12px;">
                                     <div style="min-width: 120px; flex: 1;">
                                         <label style="display: block; margin-bottom: 6px; color: #00f0ff;">下发数量</label>
@@ -178,8 +182,8 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                     </div>
                                 </div>
                                 <div style="margin-top: 12px;">
-                                    <label style="display: block; margin-bottom: 6px; color: #00f0ff;">兜底优选池 URL</label>
-                                    <textarea id="optPool" rows="3" placeholder="留空即可。额外地址只有落在 Cloudflare 网段才会进入订阅，每行一个 https 地址，最多 6 个" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
+                                    <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
+                                    <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信、#移动、#联通 或 #多线" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
                                 </div>
                                 <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">优选结果超过 10 分钟会在后台更新，6 小时内仍先用上一份。明确拒绝 TLS 的地址、连续失败和 Cloudflare 网段以外的地址不会出现在订阅里。探测超时仍保留原 443。</small>
                             </div>
@@ -369,7 +373,8 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
   const 自动候选 = 挑选自动最快节点(节点列表560.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : (名称列表557[0] || 'DIRECT');
   行列表555.push(\`\${自动选择名} = url-test, \${自动名单}, url=http://www.gstatic.com/generate_204, interval=600, tolerance=50, timeout=5\`);
-  行列表555.push(\`🚀 节点选择 = select, \${自动选择名}, 🎯 全球直连, \${列表553}\`);`
+  行列表555.push(\`🚀 节点选择 = select, \${自动选择名}, 🎯 全球直连, \${列表553}\`);
+  行列表555.push(\`🪐 Antigravity = select, \${自动选择名}, \${处理值值列表(名称列表557)}\`);`
 );
 
 写入(
@@ -379,7 +384,8 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
   const 自动候选 = 挑选自动最快节点(节点列表550.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(',') : (名称列表548[0] || 'DIRECT');
   行列表546.push(\`\${自动选择名} = url-test,\${自动名单},url=http://www.gstatic.com/generate_204,interval=600,tolerance=50\`);
-  行列表546.push(\`🚀 节点选择 = select,\${自动选择名},🎯 全球直连,\${列表542}\`);`
+  行列表546.push(\`🚀 节点选择 = select,\${自动选择名},🎯 全球直连,\${列表542}\`);
+  行列表546.push(\`🪐 Antigravity = select,\${自动选择名},\${处理值值列表(名称列表548, { compact: true })}\`);`
 );
 
 写入(
@@ -389,7 +395,8 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
   const 自动候选 = 挑选自动最快节点(节点列表.map(项 => ({ name: 项.name, server: 项.server, port: 项.port, sni: 项.sni })), 16);
   const 自动名单 = 自动候选.length ? 自动候选.map(项 => 项.name).join(', ') : 'direct';
   行列表538.push(\`url-latency-benchmark=\${自动选择名}, \${自动名单}, check-interval=600, tolerance=50, img-url=https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Auto.png\`);
-  行列表538.push(\`static=🚀 节点选择, \${自动选择名}, \${列表534}, direct, img-url=\${解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0tvb2xzb24vUXVyZUBtYXN0ZXIvSWNvblNldC9Db2xvci9Qcm94eS5wbmc=')}\`);`
+  行列表538.push(\`static=🚀 节点选择, \${自动选择名}, \${列表534}, direct, img-url=\${解码64('aHR0cHM6Ly9mYXN0bHkuanNkZWxpdnIubmV0L2doL0tvb2xzb24vUXVyZUBtYXN0ZXIvSWNvblNldC9Db2xvci9Qcm94eS5wbmc=')}\`);
+  行列表538.push(\`static=🪐 Antigravity, \${自动选择名}, \${处理值值列表(名称列表)}\`);`
 );
 
 写入(
@@ -421,19 +428,45 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
       tag: 'select',
       outbounds: ['⚡ 自动选择', 'direct', ...出站值],
       default: '⚡ 自动选择'
+    }, {
+      type: 'selector',
+      tag: '🪐 Antigravity',
+      outbounds: ['⚡ 自动选择', 'select', 'direct', ...出站值],
+      default: '⚡ 自动选择'
     }, {`
 );
 
 写入(
+  'singbox-development-rules',
+  `      }, {
+        rule_set: 'geosite-openai',`,
+  `      }, ...开发工具分流, {
+        rule_set: 'geosite-openai',`
+);
+
+for (const [名称, 行列表, 节名] of [
+  ['surge', '行列表555', '[Rule]'],
+  ['loon', '行列表546', '[Rule]'],
+  ['qx', '行列表538', '[filter_local]']
+]) {
+  const 锚点 = `  ${行列表}.push('${节名}');`;
+  写入(`${名称}-development-rules`, 锚点, `${锚点}
+  ${行列表}.push(...开发工具规则(${名称 === 'qx'}));`);
+}
+
+写入(
   'codex-openai-priority',
   `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 处理值选择值(名称列表584),`,
-  `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 自动优先仅,`
+  `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 自动优先仅,
+  '  - name: "🪐 Antigravity"', '    type: select', '    proxies:', 自动优先仅,`
 );
 
 写入(
   'codex-development-rules',
   `'  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI', '  - DOMAIN-SUFFIX,openai.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,chatgpt.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaistatic.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',`,
-  `'  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI', '  - DOMAIN-SUFFIX,openai.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,chatgpt.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaistatic.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,codeload.github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.s3.amazonaws.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,release-assets.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,npmjs.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,yarnpkg.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,pypi.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,pythonhosted.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,crates.io,🤖 OpenAI', '  - DOMAIN-SUFFIX,golang.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,maven.apache.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,gradle.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,nuget.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',`
+  `...开发工具规则().map(规则 => '  - ' + 规则),
+  '  - DOMAIN-KEYWORD,openai,🤖 OpenAI', '  - DOMAIN-KEYWORD,chatgpt,🤖 OpenAI',
+  '  - DOMAIN-SUFFIX,github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,codeload.github.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,github-cloud.s3.amazonaws.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,release-assets.githubusercontent.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,npmjs.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,yarnpkg.com,🤖 OpenAI', '  - DOMAIN-SUFFIX,pypi.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,pythonhosted.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,crates.io,🤖 OpenAI', '  - DOMAIN-SUFFIX,golang.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,maven.apache.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,gradle.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,nuget.org,🤖 OpenAI', '  - DOMAIN-SUFFIX,anthropic.com,🤖 OpenAI',`
 );
 
 写入(
@@ -823,6 +856,11 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
       }`
 );
 
+套用反代池(源, 写入);
+// 旧版页面使用固定的 10/10 文案，不能代表实际连通性。
+源 = 源.replace(/proxyIPAvailable: .*MTAvMTAg.*,$/gm, 行 =>
+  行.includes('MTAvMTAg5') ? "proxyIPAvailable: '已配置，连接时验证'," : "proxyIPAvailable: 'Configured, not yet tested',"
+);
 套上简洁样式(后台样式);
 
 if (!源.includes('组装线路优化节点') || !源.includes('function 整理线路选项') || 源.split('/* ROUTE_OPT_START calm */').length !== 3) {

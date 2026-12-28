@@ -21,6 +21,30 @@ let 线路ECH配置 = '';
 let 线路ECH状态 = 'dns';
 let 线路ECH缓存 = { domain: '', value: '', at: 0 };
 
+// 只列出相关服务和登录端点，避免把全部 Google API 都转交给 Antigravity。
+const 开发工具分流 = [
+  {
+    outbound: '🤖 OpenAI',
+    domain_suffix: ['openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com', 'chatgptusercontent.com']
+  },
+  {
+    outbound: '🪐 Antigravity',
+    domain_suffix: ['antigravity.google', 'antigravity.google.com'],
+    domain: [
+      'antigravity.googleapis.com', 'cloudcode-pa.googleapis.com',
+      'daily-cloudcode-pa.googleapis.com', 'daily-cloudcode-pa.sandbox.googleapis.com',
+      'generativelanguage.googleapis.com', 'accounts.google.com', 'oauth2.googleapis.com'
+    ]
+  }
+];
+
+function 开发工具规则(圈叉 = false) {
+  return 开发工具分流.flatMap(({ outbound, domain_suffix, domain = [] }) => [
+    ...domain_suffix.map(域名 => [圈叉 ? 'host-suffix' : 'DOMAIN-SUFFIX', 域名, outbound].join(',')),
+    ...domain.map(域名 => [圈叉 ? 'host' : 'DOMAIN', 域名, outbound].join(','))
+  ]);
+}
+
 async function 查询ECH配置(域名) {
   const 控制器 = new AbortController();
   const 定时器 = setTimeout(() => 控制器.abort(), 3500);
@@ -120,7 +144,8 @@ function 读取当前线路选项() {
 
 function 线路缓存键(选项, 自定义摘要) {
   return [
-    'stable7',
+    'stable7-multiline',
+    允许公共多线源() ? 1 : 0,
     选项.region,
     选项.mobile ? 1 : 0,
     选项.unicom ? 1 : 0,
@@ -129,7 +154,7 @@ function 线路缓存键(选项, 自定义摘要) {
     选项.ipv6 ? 1 : 0,
     选项.anchor ? 1 : 0,
     选项.probe ? 1 : 0,
-    选项.pool.join(','),
+    短哈希(选项.pool.join(',')),
     自定义摘要
   ].join('|');
 }
@@ -206,10 +231,28 @@ async function 拉取优选文本(网址) {
   try {
     const 响应 = await fetch(网址, {
       signal: 控制器.signal,
+      redirect: 'error',
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
-    if (!响应.ok) return '';
-    const 文本 = await 响应.text();
+    const 上限 = 256 * 1024;
+    if (!响应.ok || !响应.body || Number(响应.headers.get('content-length')) > 上限) {
+      await 响应.body?.cancel();
+      return '';
+    }
+    const 读 = 响应.body.getReader();
+    const 解码 = new TextDecoder();
+    let 文本 = '', 字节数 = 0;
+    for (;;) {
+      const { done, value } = await 读.read();
+      if (done) break;
+      字节数 += value.byteLength;
+      if (字节数 > 上限) {
+        await 读.cancel();
+        return '';
+      }
+      文本 += 解码.decode(value, { stream: true });
+    }
+    文本 += 解码.decode();
     if (!文本 || /<!doctype html|<html/i.test(文本)) return '';
     return 文本;
   } catch (错误) {
@@ -305,7 +348,7 @@ async function 探测握手(主机, 端口, 超时毫秒) {
 async function 测活候选(候选, 选项) {
   if (!选项.probe) return { nodes: (候选 || []).filter(稳定可下发), effective: true };
   // 只抽查前几名，确认是不是 TLS。超时仍保留原 443，避免一次探测把订阅改成全员 8443 或删空。
-  const 样本 = (候选 || []).filter(节点 => 节点 && 节点.kind !== 'domain' && (节点.pinned || 位于云墙网段(节点.ip))).slice(0, 8);
+  const 样本 = 挑选测活样本((候选 || []).filter(节点 => 节点 && (节点.pinned || 位于云墙网段(节点.ip))), 8);
   if (!样本.length) return 应用握手结果(候选, [], 选项, true);
   const 首轮 = await 并发映射(样本, 3, async 节点 => {
     const 端口 = 规范云墙端口(节点.port, !!节点.pinned);
@@ -415,12 +458,18 @@ function 运营商仍启用(名称, 选项) {
   return true;
 }
 
+function 允许公共多线源() {
+  return 开关值(当前环境.OPT_MULTILINE, true);
+}
+
 async function 拉取远程优选(选项) {
   const 任务 = [];
   if (启用优选地址) {
+    const 已调度 = new Set();
     for (const 来源 of 主力优选源) {
       const 运营商列 = (来源.isps || []).filter(名称 => 运营商仍启用(名称, 选项));
       if (!运营商列.length) continue;
+      已调度.add(来源.url);
       任务.push(() => 拉取并解析(来源.url, {
         tier: 来源.relay ? 2 : 1,
         fallbackName: 来源.relay ? '优选中转' : '优选IP',
@@ -439,8 +488,17 @@ async function 拉取远程优选(选项) {
         return 输出;
       }));
     }
+    if (允许公共多线源() && 选项.ipv4) {
+      const 源 = 'https://raw.githubusercontent.com/200111226011qw-debug/cf-ip-screener/main/result/clean-ips.txt';
+      已调度.add(源);
+      任务.push(async () => 解析多线测速文本(await 拉取优选文本(源)));
+    }
     for (const 网址 of 选项.pool) {
-      任务.push(() => 拉取并解析(网址, { tier: 1, fallbackName: '优选IP', prefer: 'isp', maxLines: 40 }).then(列表 => 标成社区节点(列表)));
+      const 来源 = 解析优选源(网址);
+      if (!来源 || 已调度.has(来源.url) || !运营商仍启用(来源.isp, 选项)) continue;
+      任务.push(() => 拉取并解析(来源.url, {
+        tier: 1, fallbackName: 来源.isp || '优选IP', prefer: 'isp', maxLines: 100
+      }).then(列表 => 标成社区节点(列表.filter(项 => 项.kind !== 'domain'))));
     }
     if (选项.v6policy !== 'off' && 选项.ipv6) {
       任务.push(() => 拉取并解析(六版优选源, { tier: 3, fallbackName: 'IPv6优选', prefer: 'isp', maxLines: 30 }).then(列表 => 标成社区节点(列表.filter(项 => 项.kind === 'v6').slice(0, 8))));
@@ -580,4 +638,25 @@ function 处理访客边界(请求, 环境 = {}) {
   const 上限 = 是订阅 ? 10 : 30;
   if (!允许访问(是订阅 ? 'sub' : 'page', Date.now(), 上限)) return 安静页面(429);
   return null;
+}
+
+// 自有池一经配置，解析失败也不降级到未知的第三方。未配置则沿用 p 和原地区选择。
+// 默认 CF 模式从原有内置池抽取不同地址，避免失败后重复拨号。
+function 取反代池(环境, 回退, 地区) {
+  const 配置 = String(环境.PROXYIP_POOL || '').trim();
+  if (配置) return 解析反代池(配置);
+  if (回退 || (地区 && 地区 !== 'CF')) return null;
+  const 起点 = Math.floor(Math.random() * 官方直连地址.length);
+  return 官方直连地址.slice(起点).concat(官方直连地址.slice(0, 起点))
+    .map(host => ({ host, port: 443, region: 'CF' }));
+}
+
+async function 建立回退连接(列表, 自定义地址, 地区, 匹配, 端口, 建连) {
+  if (列表) return 尝试反代(列表, 匹配 ? 地区 : '', 建连);
+  if (自定义地址) {
+    const 目标 = 解析地址值端口(自定义地址);
+    return 建连(目标.address, 目标.port || 端口);
+  }
+  const 备用 = await 获取值备用地址(地区, 匹配);
+  return 建连(备用.domain, 备用.port);
 }
