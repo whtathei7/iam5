@@ -20,6 +20,11 @@ let 线路入口域名 = '';
 let 线路ECH配置 = '';
 let 线路ECH状态 = 'dns';
 let 线路ECH缓存 = { domain: '', value: '', at: 0 };
+const 入口版本 = '__IAM5_BUILD__';
+const 应用探测 = [
+  { name: 'Codex API', url: 'https://api.openai.com/v1/models' },
+  { name: 'Antigravity API', url: 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist' }
+];
 
 // 只列出相关服务和登录端点，避免把全部 Google API 都转交给 Antigravity。
 const 开发工具分流 = [
@@ -144,8 +149,9 @@ function 读取当前线路选项() {
 
 function 线路缓存键(选项, 自定义摘要) {
   return [
-    'stable7-multiline',
+    'stable7-regions-v1',
     允许公共多线源() ? 1 : 0,
+    开关值(当前环境.OPT_REGIONAL, true) ? 1 : 0,
     选项.region,
     选项.mobile ? 1 : 0,
     选项.unicom ? 1 : 0,
@@ -494,11 +500,23 @@ async function 拉取远程优选(选项) {
       已调度.add(源);
       任务.push(async () => 解析多线测速文本(await 拉取优选文本(源)));
     }
+    if (选项.ipv4 && 开关值(当前环境.OPT_REGIONAL, true)) {
+      const 测速源 = 'https://raw.githubusercontent.com/GuardSkill/CFOpt/main/CMCC_BJ.csv';
+      已调度.add(测速源);
+      任务.push(async () => 解析区域测速表(await 拉取优选文本(测速源)));
+      // 地区名单只提供候选 IP，既不作为反代，也不作为下载速度的证据。
+      for (const 地区 of ['JP', 'DE', 'US', 'SG', 'NL']) {
+        if (!['all', 地区, 地区大洲(地区)].includes(选项.region)) continue;
+        const 源 = 'https://raw.githubusercontent.com/gslege/CloudflareIP/main/' + 地区 + '.txt';
+        已调度.add(源);
+        任务.push(async () => 解析地区候选(await 拉取优选文本(源), 地区, 4));
+      }
+    }
     for (const 网址 of 选项.pool) {
       const 来源 = 解析优选源(网址);
       if (!来源 || 已调度.has(来源.url) || !运营商仍启用(来源.isp, 选项)) continue;
       任务.push(() => 拉取并解析(来源.url, {
-        tier: 1, fallbackName: 来源.isp || '优选IP', prefer: 'isp', maxLines: 100
+        tier: 1, fallbackName: 来源.isp || '优选IP', fallbackRegion: 来源.region, prefer: 'isp', maxLines: 100
       }).then(列表 => 标成社区节点(列表.filter(项 => 项.kind !== 'domain'))));
     }
     if (选项.v6policy !== 'off' && 选项.ipv6) {
@@ -512,7 +530,7 @@ async function 拉取远程优选(选项) {
   for (const 项 of 结算) {
     if (项.status === 'fulfilled' && Array.isArray(项.value)) 节点 = 节点.concat(项.value);
   }
-  节点 = 收成云墙(节点);
+  节点 = 筛选优选(收成云墙(节点), 选项);
   节点 = 保留可用速度(节点, 4);
   const 质量 = 节点.filter(项 => 项.kind === 'v4' && 项.tier <= 2).length;
   if (启用优选地址 && 质量 < 5) {
@@ -596,7 +614,12 @@ async function 组装线路优化节点() {
   const 边缘可达 = 最终.filter(项 => 项.kind !== 'domain' && 项.edgeStatus === 'ok').length;
   const 历史样本 = 最终.filter(项 => (Number(项.successes) || 0) + (Number(项.failures) || 0) > 0).length;
   const 稳定节点 = 最终.filter(项 => Number(项.successes) >= 2 && 历史成功率(项) >= 0.75 && !(Number(项.failureStreak) > 0)).length;
+  const 区域统计 = ['AS', 'EU', 'NA'].map(区 => {
+    const 项目 = 最终.filter(项 => 项.kind !== 'domain' && 地区大洲(项.region) === 区);
+    return 区 + '=' + 项目.length + '/' + 项目.filter(项 => 项.speed >= 1).length;
+  });
   线路优化摘要 = `on;count=${最终.length};selected=${已选地址};edge_ok=${边缘可达};edge_tested=${边缘已测};history=${历史样本};stable=${稳定节点};user_ok=unknown;fronts=${备用前置域名.length + 1};pool=${池内};cache=${缓存状态}`;
+  线路优化摘要 += ';' + 区域统计.join(';');
   return 最终;
 }
 
@@ -617,7 +640,7 @@ function 处理访客边界(请求, 环境 = {}) {
   if (请求.method === 'GET' && 网址.pathname === '/robots.txt') {
     return new Response('User-agent: *\nDisallow: /\n', {
       status: 200,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Iam5-Build': 入口版本 }
     });
   }
   if ((请求.headers.get('Upgrade') || '').toLowerCase() === 'websocket') return null;
@@ -641,22 +664,60 @@ function 处理访客边界(请求, 环境 = {}) {
   return null;
 }
 
-// 自有池一经配置，解析失败也不降级到未知的第三方。未配置则沿用 p 和原地区选择。
-// 默认 CF 模式从原有内置池抽取不同地址，避免失败后重复拨号。
-function 取反代池(环境, 回退, 地区) {
+// 在读取客户端数据前保存服务端配置。客户端传入的 p、wk、rm、s 不控制自有池。
+function 取反代池(环境, 机房) {
   const 配置 = String(环境.PROXYIP_POOL || '').trim();
-  if (配置) return 解析反代池(配置);
-  if (回退 || (地区 && 地区 !== 'CF')) return null;
-  const 起点 = Math.floor(Math.random() * 官方直连地址.length);
-  return 官方直连地址.slice(起点).concat(官方直连地址.slice(0, 起点))
-    .map(host => ({ host, port: 443, region: 'CF' }));
+  if (!配置) return null;
+  // 仅用边缘运行时提供的 colo。未配置池时不改变原版的 CF、p 或 wk。
+  const 自动地区 = 整理地区(机房);
+  const 指定地区 = ['CF', 'CUSTOM'].includes(当前工作器地区) ? '' : 当前工作器地区;
+  const 地区 = 指定地区 || (自动地区 === 'all' ? '' : 自动地区);
+  return {
+    列表: 解析反代池(配置),
+    自动: (String(环境.PROXYIP_MODE || '').trim().toLowerCase() || 'auto') === 'auto',
+    地区: 启用地区匹配 ? 地区 : '',
+    代理: 是否代理已启用 ? 已解析代理5配置 : null,
+    // 明确配置的优先代理解析失败时，和仅代理模式一样拒绝直连。
+    仅走代理: 仅走代理 || (!!代理5配置 && !是否代理已启用 && !启用代理降级),
+    启用代理降级
+  };
 }
 
-async function 建立回退连接(列表, 自定义地址, 地区, 匹配, 端口, 建连) {
-  if (列表) return 尝试反代(列表, 匹配 ? 地区 : '', 建连);
+function 建立自有反代连接(策略, 主机, 端口, 请求值) {
+  const 直连 = (地址, 端口值) => 连接值套接字(地址, 端口值, 请求值, 传输连接竞速数);
+  const 走代理 = (地址, 端口值) => 处理值代理连接(地址类型_网址, 地址, 端口值, 策略.代理, 请求值, null);
+  const 连上游 = async (地址, 端口值, 信号) => {
+    const 套接字 = 处理打开值套接字(地址, 端口值, 请求值);
+    const 关闭 = () => {
+      try { 套接字.close()?.catch(() => {}); } catch {}
+    };
+    套接字.closed?.catch(() => {});
+    信号.addEventListener('abort', 关闭, {once: true});
+    try {
+      await 套接字.opened;
+      if (信号.aborted) throw new Error('反代建连超时');
+      return 套接字;
+    } catch (错误) {
+      if (!信号.aborted) 关闭();
+      throw 错误;
+    } finally {
+      信号.removeEventListener('abort', 关闭);
+    }
+  };
+  return 选择可信出站(策略, 主机, 端口, 开发工具分流, 直连, 走代理, 连上游);
+}
+
+// 未配置自有池时保留旧版 p 和地区回退，默认 CF 模式随机选择不同地址。
+async function 建立回退连接(自定义地址, 地区, 匹配, 端口, 建连) {
   if (自定义地址) {
     const 目标 = 解析地址值端口(自定义地址);
     return 建连(目标.address, 目标.port || 端口);
+  }
+  if (!地区 || 地区 === 'CF') {
+    const 起点 = Math.floor(Math.random() * 官方直连地址.length);
+    const 列表 = 官方直连地址.slice(起点).concat(官方直连地址.slice(0, 起点))
+      .map(host => ({ host, port: 443, region: 'CF' }));
+    return 尝试反代(列表, '', 建连);
   }
   const 备用 = await 获取值备用地址(地区, 匹配);
   return 建连(备用.domain, 备用.port);

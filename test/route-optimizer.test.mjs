@@ -500,7 +500,7 @@ test('订阅请求会走优选、保底前置和缓存', async () => {
   assert.match(Clash正文, /url: https:\/\/www\.gstatic\.com\/generate_204\s*\n\s+expected-status: 204\s*\n\s+interval: 600\s*\n\s+tolerance: 50\s*\n\s+lazy: true/);
   assert.doesNotMatch(Clash正文, /电信大带宽|电信低延迟|Codex智能/);
   assert.match(Clash正文, /- name: "🚀 节点选择"\s*\n\s+type: select\s*\n\s+proxies:\s*\n\s+- "⚡ 自动选择"\s*\n\s+- "🎯 全球直连"/);
-  assert.match(Clash正文, /- name: "🤖 OpenAI"\s*\n\s+type: select\s*\n\s+proxies:\s*\n\s+- "⚡ 自动选择"\s*\n\s+- "🚀 节点选择"/);
+  assert.match(Clash正文, /- name: "🤖 OpenAI"\s*\n\s+type: select\s*\n\s+proxies:\s*\n\s+- "Codex API"\s*\n\s+- "⚡ 自动选择"\s*\n\s+- "🚀 节点选择"/);
   assert.match(Clash正文, /DOMAIN-SUFFIX,github\.com,🤖 OpenAI/);
   assert.match(Clash正文, /DOMAIN-SUFFIX,codeload\.github\.com,🤖 OpenAI/);
   assert.match(Clash正文, /DOMAIN-SUFFIX,github-cloud\.s3\.amazonaws\.com,🤖 OpenAI/);

@@ -1,5 +1,6 @@
 import { 套用反代池 } from './apply-proxy-pool.mjs';
 import fs from 'fs';
+import { createHash } from 'node:crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -153,7 +154,7 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                         <span>自定义节点合并默认池</span>
                                     </label>
                                 </div>
-                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">合并 BestCF 与多线测速结果，优先保留跨网段高速节点。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
+                                <div class="opt-note" style="font-size: 13px; line-height: 1.6; margin-bottom: 10px;">合并 BestCF、多线测速及亚洲、欧洲和北美的候选。地区取自来源标签，实际速度请在客户端复测。只下发 Cloudflare 网段里的节点，订阅默认自动选择最快。</div>
                                 <div style="display: flex; flex-wrap: wrap; gap: 12px;">
                                     <div style="min-width: 120px; flex: 1;">
                                         <label style="display: block; margin-bottom: 6px; color: #00f0ff;">下发数量</label>
@@ -171,6 +172,9 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                         <label style="display: block; margin-bottom: 6px; color: #00f0ff;">地区优选</label>
                                         <select id="optRegion" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;">
                                             <option value="all">全部</option>
+                                            <option value="AS">亚洲</option>
+                                            <option value="EU">欧洲</option>
+                                            <option value="NA">北美</option>
                                             <option value="HK">香港</option>
                                             <option value="TW">台湾</option>
                                             <option value="JP">日本</option>
@@ -183,7 +187,7 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
                                 </div>
                                 <div style="margin-top: 12px;">
                                     <label style="display: block; margin-bottom: 6px; color: #00f0ff;">额外测速源（文本或 CloudflareSpeedTest CSV）</label>
-                                    <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信、#移动、#联通 或 #多线" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
+                                    <textarea id="optPool" rows="3" placeholder="每行一个 HTTPS 地址，最多 6 个。可在 result.csv 后加 #电信@AS、#移动@EU 或 #多线@NA 等" style="width: 100%; padding: 10px; background: rgba(0, 0, 0, 0.8); border: 1px solid #00f0ff; color: #00f0ff; font-family: 'Courier New', monospace; font-size: 13px;"></textarea>
                                 </div>
                                 <small style="color: #7aa9c4; font-size: 0.85rem; display: block; margin-top: 10px;">优选结果超过 10 分钟会在后台更新，6 小时内仍先用上一份。明确拒绝 TLS 的地址、连续失败和 Cloudflare 网段以外的地址不会出现在订阅里。探测超时仍保留原 443。</small>
                             </div>
@@ -357,13 +361,25 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
     '    proxies:',
     列出测速节点(自动选择节点)
   ].join('\\n');
+  // HEAD 只确认 API 传输层。凭据、配额和策略错误不得触发换出口。
+  const 应用回退组 = 应用探测.map(项 => [
+    '  - name: "' + 项.name + '"',
+    '    type: fallback',
+    '    url: ' + 项.url,
+    '    expected-status: "200-299/400-499"',
+    '    interval: 600',
+    '    timeout: 6000',
+    '    lazy: true',
+    '    proxies:',
+    列出测速节点(自动选择节点.slice(0, 8))
+  ].join('\\n'));
   const 自动优先仅 = [
     '      - "' + 自动选择组名 + '"',
     '      - "🚀 节点选择"',
     '      - "🎯 全球直连"',
     节点仅
   ].join('\\n');
-  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), 自动选择组, '  - name: "🚀 节点选择"', '    type: select', '    proxies:', '      - "' + 自动选择组名 + '"', '      - "🎯 全球直连"', 节点仅,`
+  const 值值577 = [解码64('cHJveHktZ3JvdXBzOg=='), 自动选择组, ...应用回退组, '  - name: "🚀 节点选择"', '    type: select', '    proxies:', '      - "' + 自动选择组名 + '"', '      - "🎯 全球直连"', 节点仅,`
 );
 
 写入(
@@ -431,9 +447,22 @@ const 面板 = `                        <div style="margin-bottom: 15px;">
     }, {
       type: 'selector',
       tag: '🪐 Antigravity',
-      outbounds: ['⚡ 自动选择', 'select', 'direct', ...出站值],
-      default: '⚡ 自动选择'
-    }, {`
+      outbounds: ['Antigravity API', '⚡ 自动选择', 'select', 'direct', ...出站值],
+      default: 'Antigravity API'
+    }, ...应用探测.map(项 => ({
+      type: 'urltest', tag: 项.name, url: 项.url, interval: '10m',
+      tolerance: 100, idle_timeout: '30m',
+      outbounds: 自动选择出站.length ? 自动选择出站.slice(0, 8) : ['direct']
+    })), {`
+);
+
+写入(
+  'singbox-codex-route',
+  `      tag: '🤖 OpenAI',
+      outbounds: ['select', 'direct', ...出站值]`,
+  `      tag: '🤖 OpenAI',
+      outbounds: ['Codex API', 'select', 'direct', ...出站值],
+      default: 'Codex API'`
 );
 
 写入(
@@ -457,8 +486,8 @@ for (const [名称, 行列表, 节名] of [
 写入(
   'codex-openai-priority',
   `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 处理值选择值(名称列表584),`,
-  `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', 自动优先仅,
-  '  - name: "🪐 Antigravity"', '    type: select', '    proxies:', 自动优先仅,`
+  `'  - name: "🤖 OpenAI"', '    type: select', '    proxies:', '      - "Codex API"', 自动优先仅,
+  '  - name: "🪐 Antigravity"', '    type: select', '    proxies:', '      - "Antigravity API"', 自动优先仅,`
 );
 
 写入(
@@ -516,7 +545,8 @@ for (const [名称, 行列表, 节名] of [
 写入(
   'header',
   '  return new Response(订阅内容, {\n',
-  `  if (线路优化摘要) 响应头部列表['X-Opt'] = 线路优化摘要;
+  `  响应头部列表['X-Iam5-Build'] = 入口版本;
+  if (线路优化摘要) 响应头部列表['X-Opt'] = 线路优化摘要;
   return new Response(订阅内容, {
 `
 );
@@ -866,5 +896,9 @@ for (const [名称, 行列表, 节名] of [
 if (!源.includes('组装线路优化节点') || !源.includes('function 整理线路选项') || 源.split('/* ROUTE_OPT_START calm */').length !== 3) {
   throw new Error('线路优化代码没有写进 _worker.js');
 }
+// 标识最终 Worker 内容，无需写入提交号或公开管理接口。
+if (源.split('__IAM5_BUILD__').length !== 2) throw new Error('缺少唯一构建标记');
+const 版本 = createHash('sha256').update(源).digest('hex').slice(0, 16);
+源 = 源.replace('__IAM5_BUILD__', 版本);
 fs.writeFileSync(目标, 源);
 console.log('已套用线路优化:', 目标);

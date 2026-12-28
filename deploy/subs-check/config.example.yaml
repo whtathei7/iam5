@@ -10,7 +10,7 @@ shuffle-test-order: true
 cron-expression: "17 */6 * * *"
 success-limit: 16
 timeout: 8000
-alive-test-url: https://chatgpt.com/cdn-cgi/trace
+alive-test-url: https://www.gstatic.com/generate_204
 
 # 小流量测试 GitHub 下载路径，单节点最多 1 MiB / 4 秒。
 speed-test-url: https://codeload.github.com/openai/openai-python/zip/refs/heads/main
@@ -25,13 +25,10 @@ api-key: "__API_KEY__"
 rename-node: true
 node-prefix: "Codex-"
 
-# OpenAI 解锁检测在重命名之前完成，过滤器只保留带 GPT/GPT+ 标记的节点。
-media-check: true
-media-check-timeout: 8
-platforms:
-  - openai
-filter:
-  - "GPT⁺|GPT"
+# 两个 API 在 Mihomo 中分别探测。避免在进入策略组前误删只适用于其中一个服务的节点。
+media-check: false
+platforms: []
+filter: []
 
 keep-days: 7
 output-dir: "./output"

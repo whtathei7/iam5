@@ -58,10 +58,12 @@ const hooks = registerHooks({
 const { default: worker, ws, xhttp } = await import(entry);
 hooks.deregister();
 
-async function setup(pool, options = {}) {
+async function setup(pool, options = {}, colo = '') {
   const u = crypto.randomUUID();
   const env = { u, PROXYIP_POOL: pool, ...options };
-  const res = await worker.fetch(new Request('https://example.org/' + u + '/region'), env, {});
+  const request = new Request('https://example.org/' + u + '/region');
+  request.cf = {colo};
+  const res = await worker.fetch(request, env, {});
   assert.equal(res.status, 200);
   return res.json();
 }
@@ -71,7 +73,7 @@ for (const transport of ['ws', 'xhttp']) {
     const tried = [], writes = [];
     const first = transport + '-first.example.org';
     const info = await setup(first + ',ok.example.org:8443');
-    assert.deepEqual(info, {region: 'POOL', upstreamCount: 2});
+    assert.deepEqual(info, {region: 'POOL', upstreamCount: 2, preference: '', mode: 'auto'});
     globalThis.fakeConnect = ({hostname, port}) => {
       tried.push(hostname);
       if (hostname !== 'ok.example.org' || port !== 8443) throw Error('unreachable');
@@ -106,10 +108,152 @@ test('无效反代池不回落到内置地址，仅代理模式不允许直连',
   assert.equal(tried.length, 2);
 });
 
+test('自动识别机房只影响已配置的池，手动地区优先，可关闭自动优先', async () => {
+  const pool = 'one.example.org#JP,two.example.org#DE';
+  assert.equal((await setup('', {}, 'NRT')).region, 'CF');
+  assert.equal((await setup(pool, {}, 'NRT')).preference, 'JP');
+  assert.equal((await setup(pool, {wk: 'DE'}, 'NRT')).preference, 'DE');
+  assert.equal((await setup(pool, {rm: 'no'}, 'FRA')).preference, '');
+  assert.equal((await setup(pool, {PROXYIP_MODE: 'fallback'}, 'FRA')).mode, 'fallback');
+});
+
 test('未配置自有池时保留原有 p 地址和端口', async () => {
   const tried = [];
   globalThis.fakeConnect = ({hostname, port}) => { tried.push([hostname, port]); throw Error(); };
   await setup('', {p: 'existing.example.org:8443', qj: 'yes'});
   assert.equal(await xhttp({hostname: 'origin.example.org', port: 443}), null);
   assert.deepEqual(tried.at(-1), ['existing.example.org', 8443]);
+});
+
+test('尽量选择三个独立地区，目标地区和失败冷却优先于配置顺序', async () => {
+  const pool = 解析反代池('e1.example.org#DE,e2.example.org#DE,e3.example.org#DE,asia.example.org#JP,na.example.org#US');
+  assert.deepEqual(选择反代(pool, 'JP').map(item => item.region), ['JP', 'DE', 'US']);
+  await 尝试反代(pool, 'JP', async host => {
+    if (host === 'asia.example.org') throw Error();
+    return {host};
+  });
+  assert.deepEqual(选择反代(pool, 'JP').map(item => item.host), ['e1.example.org', 'na.example.org', 'e2.example.org']);
+});
+
+function fakeSocket(write) {
+  return {
+    opened: Promise.resolve(), closed: new Promise(() => {}), close() {},
+    writable: new WritableStream({ write }),
+    readable: new ReadableStream({start(c) { c.enqueue(Uint8Array.of(7)); c.close(); }})
+  };
+}
+
+async function connectTo(transport, hostname, port = 443) {
+  const data = Uint8Array.of(3, 2, 1);
+  if (transport === 'ws') {
+    // 即便请求携带 p、wk、rm 和 s，已配置的池也只接受服务器的地区和代理设置。
+    await ws(2, hostname, port, data, { readyState: 1, send() {}, close() {} }, null, {},
+      'untrusted.example.org', 'US', false, { hostname: 'untrusted.example.org', socksPort: 1080 });
+  } else {
+    const conn = await xhttp({hostname, port, data, resp: Uint8Array.of(0), done: true});
+    if (conn) await Promise.all([conn.downloader.done, conn.uploader.done]);
+  }
+}
+
+for (const transport of ['ws', 'xhttp']) {
+  test(transport + ' 仅对开发工具 443 域名自动优先，依次跨三地切换', async () => {
+    const tried = [], writes = [];
+    const prefix = transport + '-';
+    await setup(['us#US', 'jp1#JP', 'jp2#JP', 'sg#SG'].map(item => prefix + item.replace('#', '.example.org#')).join(','), {wk: 'JP'});
+    globalThis.fakeConnect = ({ hostname }) => {
+      tried.push(hostname);
+      if (hostname !== prefix + 'sg.example.org') throw Error('failed');
+      return fakeSocket(bytes => writes.push([...bytes]));
+    };
+    await connectTo(transport, transport === 'ws' ? 'API.OpenAI.com.' : 'cloudcode-pa.googleapis.com');
+    assert.deepEqual(tried, ['jp1', 'us', 'sg'].map(name => prefix + name + '.example.org'));
+    assert.deepEqual(writes, [[3, 2, 1]]);
+  });
+
+  test(transport + ' 池不可用时恢复原目标，建连成功后不会再切回池', async () => {
+    const tried = [], writes = [];
+    await setup('down.example.org');
+    globalThis.fakeConnect = ({hostname}) => {
+      tried.push(hostname);
+      if (hostname === 'down.example.org') throw Error('failed');
+      return fakeSocket(bytes => writes.push([...bytes]));
+    };
+    await connectTo(transport, 'antigravity.google');
+    assert.deepEqual(tried, ['down.example.org', 'antigravity.google', 'antigravity.google']);
+    assert.deepEqual(writes, [[3, 2, 1]]);
+  });
+
+  test(transport + ' 代理优先和仅代理都不得绕过服务端出站代理', async () => {
+    for (const qj of ['only', 'yes']) {
+      const tried = [];
+      await setup('trusted.example.org', {qj, s: 'socks5://proxy.example.org:1080'});
+      globalThis.fakeConnect = ({ hostname }) => { tried.push(hostname); throw Error('failed'); };
+      await connectTo(transport, 'chatgpt.com');
+      assert.deepEqual(tried, Array(qj === 'only' ? 1 : 2).fill('proxy.example.org'));
+    }
+  });
+}
+
+test('精确匹配开发服务并排除相似域名、共享 Google 登录地址和非 443 端口', async () => {
+  const tried = [];
+  await setup('allowed.example.org');
+  globalThis.fakeConnect = ({hostname}) => { tried.push(hostname); return fakeSocket(() => {}); };
+  for (const host of ['chatgpt.com', 'antigravity.googleapis.com', 'play.antigravity.google', 'generativelanguage.googleapis.com']) {
+    tried.length = 0;
+    await connectTo('ws', host);
+    assert.deepEqual(tried, ['allowed.example.org']);
+  }
+  for (const host of ['notopenai.com', 'chatgpt.com.invalid', 'x@x.openai.com', 'a.cloudcode-pa.googleapis.com',
+    'accounts.google.com', 'oauth2.googleapis.com', 'other.googleapis.com', 'api.openai.com']) {
+    tried.length = 0;
+    await connectTo('ws', host, host === 'api.openai.com' ? 80 : 443);
+    assert.deepEqual(tried, [host, host]);
+  }
+});
+
+test('fallback 模式保留目标首跳，失败后仍尝试自有池', async () => {
+  const tried = [];
+  await setup('backup.example.org', {PROXYIP_MODE: 'fallback'});
+  globalThis.fakeConnect = ({hostname}) => {
+    tried.push(hostname);
+    if (hostname === 'chatgpt.com') throw Error('failed');
+    return fakeSocket(() => {});
+  };
+  await connectTo('xhttp', 'chatgpt.com');
+  assert.deepEqual(tried, ['chatgpt.com', 'chatgpt.com', 'backup.example.org']);
+});
+
+test('WS 一旦开始写入首包，即使写入报错也不会在其他地区重放', async () => {
+  const tried = [];
+  await setup('write.example.org#US,again.example.org#DE');
+  globalThis.fakeConnect = ({ hostname }) => {
+    tried.push(hostname);
+    return fakeSocket(() => { throw Error('write failed'); });
+  };
+  await connectTo('ws', 'chatgpt.com');
+  assert.deepEqual(tried, ['write.example.org']);
+});
+
+test('已指定的优先出站代理配置无效时拒绝直连', async () => {
+  const tried = [];
+  await setup('trusted.example.org', {s: 'invalid', qj: 'yes'});
+  globalThis.fakeConnect = ({hostname}) => { tried.push(hostname); throw Error(); };
+  await connectTo('ws', 'api.openai.com');
+  await connectTo('xhttp', 'api.openai.com');
+  assert.deepEqual(tried, []);
+});
+
+test('自有上游长时间未打开时立即关闭，下一地区仅收到一次首包', async () => {
+  let closed = 0;
+  const writes = [];
+  await setup('stuck.example.org#US,recovered.example.org#DE');
+  globalThis.fakeConnect = ({hostname}) => {
+    if (hostname === 'stuck.example.org') {
+      return {opened: new Promise(() => {}), close() { closed++; }};
+    }
+    return fakeSocket(() => writes.push(hostname));
+  };
+  await connectTo('ws', 'api.openai.com');
+  assert.equal(closed, 1);
+  assert.deepEqual(writes, ['recovered.example.org']);
 });

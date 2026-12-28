@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# Install as /etc/init.d/iam5-health. Keep API credentials in private files, not UCI.
+
+USE_PROCD=1
+START=99
+STOP=10
+
+start_service() {
+    local authenticated
+    if [ ! -x /usr/bin/python3 ] || [ ! -r /usr/libexec/iam5/openclash_health.py ]; then
+        echo "缺少 /usr/bin/python3 或 /usr/libexec/iam5/openclash_health.py" >&2
+        return 1
+    fi
+
+    authenticated="$(uci -q get iam5.health.authenticated 2>/dev/null || true)"
+    procd_open_instance
+    procd_set_param command /usr/bin/python3 -I /usr/libexec/iam5/openclash_health.py --watch 300 --failover
+    if [ "$authenticated" = 1 ]; then
+        procd_append_param command --authenticated
+    fi
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_set_param respawn 3600 10 5
+    # Give a pending selection change time to roll back on SIGTERM.
+    procd_set_param term_timeout 30
+    procd_close_instance
+}
+
+service_triggers() {
+    procd_add_reload_trigger iam5
+}

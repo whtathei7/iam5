@@ -6,9 +6,9 @@ register(new URL('./cf-hook.mjs', import.meta.url));
 const { default: worker } = await import('../_worker.js');
 
 const policies = [
-  { name: '🤖 OpenAI', suffixes: ['openai.com', 'chatgpt.com'], hosts: [] },
+  { name: '🤖 OpenAI', api: 'Codex API', url: 'https://api.openai.com/v1/models', suffixes: ['openai.com', 'chatgpt.com'], hosts: [] },
   {
-    name: '🪐 Antigravity',
+    name: '🪐 Antigravity', api: 'Antigravity API', url: 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist',
     suffixes: ['antigravity.google', 'antigravity.google.com'],
     hosts: ['cloudcode-pa.googleapis.com', 'daily-cloudcode-pa.googleapis.com', 'accounts.google.com', 'oauth2.googleapis.com']
   }
@@ -24,10 +24,17 @@ function section(lines, name) {
 function checkSingBox(config) {
   const rules = config.route.rules;
   const google = rules.findIndex(rule => rule.rule_set === 'geosite-google');
-  for (const { name, suffixes, hosts } of policies) {
+  for (const { name, api, url, suffixes, hosts } of policies) {
     const group = config.outbounds.find(item => item.tag === name);
     assert.equal(group?.type, 'selector', name);
     assert.ok(group.outbounds.includes('LocalA-01'), name);
+    assert.equal(group.default, api);
+    assert.equal(group.outbounds[0], api);
+    const check = config.outbounds.find(item => item.tag === api);
+    assert.equal(check.type, 'urltest');
+    assert.equal(check.url, url);
+    assert.ok(check.outbounds.includes('LocalA-01'));
+    assert.ok(!check.outbounds.includes('direct'));
     const index = rules.findIndex(rule => rule.outbound === name && rule.domain_suffix);
     assert.ok(index >= 0 && index < google, name);
     for (const suffix of suffixes) assert.ok(rules[index].domain_suffix.includes(suffix), suffix);
@@ -41,11 +48,17 @@ function checkText(target, text) {
   const lines = text.split(/\r?\n/);
   const groups = section(lines, clash ? 'proxy-groups:' : qx ? '[policy]' : '[Proxy Group]');
   const rules = section(lines, clash ? 'rules:' : qx ? '[filter_local]' : '[Rule]');
-  for (const { name, suffixes, hosts } of policies) {
+  for (const { name, api, url, suffixes, hosts } of policies) {
     if (clash) {
       const group = groups.join('\n').split('\n  - name: ').find(block => block.startsWith(`"${name}"\n`));
       assert.ok(group, name);
-      assert.match(group, /type: select\n    proxies:\n      - "⚡ 自动选择"/);
+      assert.ok(group.includes('type: select\n    proxies:\n      - "' + api + '"\n      - "⚡ 自动选择"'));
+      const check = groups.join('\n').split('\n  - name: ').find(block => block.startsWith('"' + api + '"\n'));
+      assert.match(check, /type: fallback/);
+      assert.ok(check.includes('url: ' + url));
+      assert.ok(check.includes('expected-status: "200-299/400-499"'));
+      assert.ok(check.includes('- "LocalA-01"'));
+      assert.doesNotMatch(check, /DIRECT|全球直连/);
       assert.match(group, /- "LocalA-01"/);
     } else {
       const prefix = qx ? `static=${name},` : `${name} = select,`;

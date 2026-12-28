@@ -51,8 +51,8 @@ proxy-providers:
     interval: 21600
     health-check:
       enable: true
-      url: https://chatgpt.com/cdn-cgi/trace
-      expected-status: 200
+      url: https://www.gstatic.com/generate_204
+      expected-status: 204
       interval: 21600
       lazy: true
 
@@ -66,23 +66,22 @@ proxy-groups:
     interval: 600
     tolerance: 50
     lazy: true
+  # 这里仅作 HEAD 连通性预检。鉴权和功能检测由本机脚本完成。
   - name: "🧠 Codex智能"
-    type: url-test
+    type: fallback
     use:
       - codex-local
-    url: https://chatgpt.com/cdn-cgi/trace
-    expected-status: 200
+    url: https://api.openai.com/v1/models
+    expected-status: "200-299/400-499"
     interval: 900
-    tolerance: 100
     lazy: true
   - name: "🛰 Antigravity 测速"
-    type: url-test
+    type: fallback
     use:
       - codex-local
-    url: https://antigravity.google/
-    expected-status: "200-399"
+    url: https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist
+    expected-status: "200-299/400-499"
     interval: 900
-    tolerance: 100
     lazy: true
   - name: "🤖 OpenAI"
     type: select

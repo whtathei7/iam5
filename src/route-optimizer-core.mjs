@@ -95,15 +95,36 @@ export const 低延迟网段 = [
   '104.26.0.0/16'
 ];
 
-const 地区中文 = {
-  HK: '香港',
-  TW: '台湾',
-  JP: '日本',
-  SG: '新加坡',
-  US: '美国',
-  KR: '韩国',
-  DE: '德国'
+// 只使用来源提供的机房码或地区标签。Anycast IP 段不能说明客户端会落在哪个机房。
+const 优选地区表 = {
+  AS: ['亚洲', 'AS'], EU: ['欧洲', 'EU'], NA: ['北美', 'NA'],
+  HK: ['香港', 'AS', 'HKG'], TW: ['台湾', 'AS', 'TPE KHH'],
+  JP: ['日本', 'AS', 'NRT HND KIX FUK'], SG: ['新加坡', 'AS', 'SIN'],
+  KR: ['韩国', 'AS', 'ICN'], IN: ['印度', 'AS', 'BOM DEL BLR MAA HYD'],
+  MY: ['马来西亚', 'AS', 'KUL'], TH: ['泰国', 'AS', 'BKK'],
+  VN: ['越南', 'AS', 'HAN SGN'], PH: ['菲律宾', 'AS', 'MNL CEB'],
+  ID: ['印度尼西亚', 'AS', 'CGK DPS'], AE: ['阿联酋', 'AS', 'DXB'],
+  DE: ['德国', 'EU', 'FRA MUC BER HAM DUS'], GB: ['英国', 'EU', 'LHR MAN EDI'],
+  NL: ['荷兰', 'EU', 'AMS'], FR: ['法国', 'EU', 'CDG MRS LYS'],
+  IT: ['意大利', 'EU', 'MXP FCO'], ES: ['西班牙', 'EU', 'MAD BCN'],
+  PL: ['波兰', 'EU', 'WAW'], CH: ['瑞士', 'EU', 'ZRH GVA'],
+  SE: ['瑞典', 'EU', 'ARN'], FI: ['芬兰', 'EU', 'HEL'], NO: ['挪威', 'EU', 'OSL'],
+  DK: ['丹麦', 'EU', 'CPH'], IE: ['爱尔兰', 'EU', 'DUB'], AT: ['奥地利', 'EU', 'VIE'],
+  BE: ['比利时', 'EU', 'BRU'], CZ: ['捷克', 'EU', 'PRG'], PT: ['葡萄牙', 'EU', 'LIS'],
+  US: ['美国', 'NA', 'LAX SJC SEA ORD IAD DFW ATL MIA EWR DEN BOS PDX PHX SFO LAS MSP HNL IAH'],
+  CA: ['加拿大', 'NA', 'YVR YYZ YUL YYC'], MX: ['墨西哥', 'NA', 'MEX QRO']
 };
+const 地区中文 = {};
+const 地区索引 = new Map();
+for (const [码, [名称, , 机房 = '']] of Object.entries(优选地区表)) {
+  地区中文[码] = 名称;
+  for (const 项 of [码, 名称, ...机房.split(' ')]) if (项) 地区索引.set(项, 码);
+}
+
+export function 地区大洲(值) {
+  const 码 = 地区索引.get(String(值 || '').trim().toUpperCase());
+  return 优选地区表[码]?.[1] || '';
+}
 
 export function 开关值(值, 默认启用 = false) {
   if (值 === undefined || 值 === null || 值 === '') return 默认启用;
@@ -127,11 +148,10 @@ export function 整理六版策略(值) {
 
 export function 整理地区(值) {
   const 文本 = String(值 || 'all').trim().toUpperCase();
-  if (!文本 || 文本 === 'ALL') return 'all';
-  return ['HK', 'TW', 'JP', 'SG', 'US', 'KR', 'DE'].includes(文本) ? 文本 : 'all';
+  return 地区索引.get(文本) || 'all';
 }
 
-// OPT_POOL 的片段只在本地标记测速运营商，不转发给远端。
+// OPT_POOL 的片段只在本地标记测速运营商和地区，不转发给远端。
 export function 解析优选源(值) {
   try {
     const 网址 = new URL(String(值).trim());
@@ -144,9 +164,11 @@ export function 解析优选源(值) {
       if (!是公网地址(主机)) return null;
       if (种类 === 'v6' && !位于六版网段(主机, '2000::/3')) return null;
     }
-    const 标签 = decodeURIComponent(网址.hash.slice(1));
+    const [标签, 区域] = decodeURIComponent(网址.hash.slice(1)).split('@');
+    const isp = ['电信', '移动', '联通', '多线'].includes(标签) ? 标签 : '';
+    const region = 整理地区(isp ? 区域 : 标签);
     网址.hash = '';
-    return { url: 网址.href, isp: ['电信', '移动', '联通', '多线'].includes(标签) ? 标签 : '' };
+    return region === 'all' ? { url: 网址.href, isp } : { url: 网址.href, isp, region };
   } catch (错误) {
     return null;
   }
@@ -344,16 +366,17 @@ export function 节点键(节点) {
 }
 
 function 识别地区(文本) {
-  const 原文 = String(文本 || '');
-  for (const [码, 名称] of Object.entries(地区中文)) {
-    if (原文.includes(名称)) return { 名: 名称, 码 };
+  const 原文 = String(文本 || '').trim();
+  if (!原文) return null;
+  let 码 = 地区索引.get(原文.toUpperCase());
+  if (!码) {
+    for (const 项 of 原文.match(/\b[A-Z]{2,3}\b/g) || []) {
+      码 = 地区索引.get(项);
+      if (码) break;
+    }
   }
-  if (/\b(LAX|SJC|SEA|ORD|IAD|DFW|ATL|MIA|EWR|DEN)\b/i.test(原文)) return { 名: 地区中文.US, 码: 'US' };
-  const 码表 = { HKG: 'HK', TPE: 'TW', NRT: 'JP', HND: 'JP', KIX: 'JP', SIN: 'SG', ICN: 'KR', FRA: 'DE', HK: 'HK', TW: 'TW', JP: 'JP', SG: 'SG', US: 'US', KR: 'KR', DE: 'DE' };
-  const 匹配 = 原文.toUpperCase().match(/\b(HKG|TPE|NRT|HND|KIX|SIN|ICN|FRA|HK|TW|JP|SG|US|KR|DE)\b/);
-  if (!匹配) return null;
-  const 码 = 码表[匹配[1]];
-  return { 名: 地区中文[码], 码 };
+  if (!码) 码 = Object.keys(地区中文).find(项 => 原文.includes(地区中文[项]));
+  return 码 ? { 名: 地区中文[码], 码 } : null;
 }
 
 function 识别线路(文本) {
@@ -397,8 +420,9 @@ export function 解析优选行(行, 配置 = {}) {
   const 种类 = 地址种类(地址段.address);
   if (!种类) return null;
   const 端口 = 地址段.port && 地址段.port > 0 && 地址段.port <= 65535 ? 地址段.port : 443;
-  const 地区 = 识别地区(备注);
-  const 线路 = 识别线路(备注);
+  const 地区 = 识别地区(备注) || 识别地区(配置.fallbackRegion);
+  const 来源线路 = 配置.fallbackRegion && (识别线路(配置.fallbackName) || '多线');
+  const 线路 = 识别线路(备注) || 来源线路;
   const 延迟匹配 = 备注.match(/(\d+(?:\.\d+)?)\s*ms/i);
   const 速度值 = 解析速度(备注);
   const 偏向地区 = 配置.prefer === 'region';
@@ -446,7 +470,30 @@ export function 解析多线测速文本(文本) {
     const 键 = 四版前缀(节点.ip);
     if (!最快.has(键) || 比较优选(节点, 最快.get(键)) < 0) 最快.set(键, 节点);
   }
-  return [...最快.values()].sort(比较优选).slice(0, 12);
+  return 按洲交错([...最快.values()].sort(比较优选)).slice(0, 12);
+}
+
+// 按地区发布的纯 IP 名单没有下载测速，独立作为候选，绝不采纳外部名称、速度或自定义端口。
+export function 解析地区候选(文本, 地区, 数量 = 4) {
+  const region = 整理地区(地区);
+  if (region === 'all') return [];
+  const 上限 = Math.min(12, Math.max(0, Math.floor(Number(数量) || 0)));
+  const 结果 = new Map();
+  for (const 行 of String(文本 || '').split(/\r?\n/, 500)) {
+    if (结果.size >= 上限) break;
+    const 项 = 行.trim().match(/^((?:\d{1,3}\.){3}\d{1,3})(?::443)?(?:#(.*))?$/);
+    if (!项) continue;
+    const ip = 项[1];
+    if (!位于云墙网段(ip) || ip.split('.').some(段 => String(Number(段)) !== 段)) continue;
+    const 标记 = 识别地区(项[2])?.码;
+    if (标记 && 标记 !== region && 地区大洲(标记) !== region) continue;
+    const 前缀 = 四版前缀(ip);
+    if (!结果.has(前缀)) 结果.set(前缀, {
+      ip, kind: 'v4', port: 443, isp: '多线', tier: 3, region: 标记 || region,
+      speed: 0, latency: null, sourced: true
+    });
+  }
+  return [...结果.values()];
 }
 
 // CloudflareSpeedTest result.csv 的列均为简单标量。按表头认列，避免把 Mbps 当作 MB/s。
@@ -463,19 +510,43 @@ function 测速表头(行) {
   const latency = 寻列('平均延迟', '平均延迟(ms)', 'avglatency', 'avglatency(ms)', 'averagelatency');
   const speed = 寻列('下载速度(mb/s)', 'downloadspeed(mb/s)');
   const colo = 寻列('地区码', '数据中心', 'datacenter', 'colo');
+  const port = 寻列('端口', 'port');
+  const tls = 寻列('tls');
   if ([ip, loss, latency, speed].some(索引 => 索引 < 0)) return null;
-  return { ip, loss, latency, speed, colo };
+  return { ip, loss, latency, speed, colo, port, tls, width: 列.length };
 }
 
 function 解析测速行(行, 表头, 配置) {
   const 列 = 测速字段(行);
+  if (列.length !== 表头.width) return null;
+  if (表头.tls >= 0 && 列[表头.tls].toLowerCase() !== 'true') return null;
+  const port = 表头.port < 0 ? 443 : Number(列[表头.port]);
+  if (!云墙安全端口.includes(port) || (表头.port >= 0 && String(port) !== 列[表头.port])) return null;
+  if (port !== 443 && 表头.tls < 0) return null;
   const ip = 列[表头.ip];
   if (!/^0(?:\.0+)?%?$/.test(列[表头.loss])) return null;
   const 读取数值 = 值 => /^\d+(?:\.\d+)?$/.test(值) ? Number(值) : NaN;
   const speed = 读取数值(列[表头.speed]);
   const latency = 读取数值(列[表头.latency]);
   const isp = ['电信', '移动', '联通', '多线'].includes(配置.fallbackName) ? 配置.fallbackName : '多线';
-  return 实测高速节点(ip, latency, speed, isp, 列[表头.colo], 配置.tier);
+  const 机房 = 列[表头.colo] || 配置.fallbackRegion;
+  const 节点 = 实测高速节点(ip, latency, speed, isp, 机房, 配置.tier);
+  return 节点 && { ...节点, port };
+}
+
+// 公开测速列表必须包含可核对的端口、TLS 和机房。每个 /24 仅留一个有效的 IP + 实测端口组合。
+export function 解析区域测速表(文本) {
+  const 行 = String(文本 || '').trim().split(/\r?\n/, 500);
+  const 表头 = 测速表头(行[0]);
+  if (!表头 || [表头.colo, 表头.port, 表头.tls].some(位置 => 位置 < 0)) return [];
+  const 最快 = new Map();
+  for (const 记录 of 行.slice(1)) {
+    const 节点 = 解析测速行(记录, 表头, {});
+    if (!节点 || 节点.kind !== 'v4' || !地区大洲(节点.region)) continue;
+    const 键 = 四版前缀(节点.ip);
+    if (!最快.has(键) || 比较优选(节点, 最快.get(键)) < 0) 最快.set(键, 节点);
+  }
+  return 按洲交错([...最快.values()].sort(比较优选)).slice(0, 12);
 }
 
 export function 解析优选文本(文本, 配置 = {}) {
@@ -571,6 +642,39 @@ function 四版前缀(地址) {
   return 段.slice(0, 3).join('.');
 }
 
+// 保留每个大洲原有的速度与可靠性排序，地区未知的地址自成一组。
+function 按洲交错(列表) {
+  const 分组 = new Map();
+  for (const 节点 of 列表) {
+    const 洲 = 地区大洲(节点.region);
+    if (!分组.has(洲)) 分组.set(洲, []);
+    分组.get(洲).push(节点);
+  }
+  if (分组.size < 2) return 列表;
+  const 结果 = [];
+  for (let 轮 = 0; 结果.length < 列表.length; 轮++) {
+    for (const 组 of 分组.values()) if (组[轮]) 结果.push(组[轮]);
+  }
+  return 结果;
+}
+
+// 先给尚未覆盖的大洲各留一个席位，其余位置仍按运营商节拍填充。
+// 订阅转成客户端配置后只剩下名称，读取本地生成的地区后缀。
+function 大洲留位(列表, 已选 = []) {
+  const 已覆盖 = new Set(已选.map(节点 => 地区大洲(节点.region)).filter(Boolean));
+  const 代表 = new Map();
+  for (const 节点 of 列表) {
+    const 地区 = 节点.region || String(节点.name || '').match(/(?:^|-)(亚洲|欧洲|北美)(?:·|-|$)/)?.[1];
+    const 洲 = 地区大洲(地区);
+    if (!洲 || 已覆盖.has(洲)) continue;
+    const 原有 = 代表.get(洲);
+    if (!原有 || 比较优选(节点, 原有) < 0) 代表.set(洲, 节点);
+  }
+  if (!代表.size || 代表.size + 已覆盖.size < 2) return 列表;
+  const 优先 = new Set([...代表.values()].sort(比较优选));
+  return [...优先, ...列表.filter(节点 => !优先.has(节点))];
+}
+
 export function 分散优选(列表, 数量 = 8) {
   const 上限 = Math.max(1, Math.min(40, Number(数量) || 8));
   const 排序 = (列表 || []).filter(Boolean).slice().sort(比较优选);
@@ -586,7 +690,7 @@ export function 分散优选(列表, 数量 = 8) {
       后.push(节点);
     }
   }
-  return 先.concat(后).slice(0, 上限);
+  return 按洲交错(先.concat(后)).slice(0, 上限);
 }
 
 export function 整理运营商优选节点(列表, 配置 = {}) {
@@ -665,10 +769,8 @@ export function 挑选自动最快节点(列表, 数量 = 8) {
   const 结果 = [];
   const 已见名 = new Set();
   for (;;) {
-    if (结果.length >= 上限) break;
     let 有 = false;
     for (const 类别 of 节拍) {
-      if (结果.length >= 上限) break;
       const 列 = 分组.get(类别);
       while (列.length && 已见名.has(列[0].name)) 列.shift();
       if (!列.length) continue;
@@ -679,7 +781,7 @@ export function 挑选自动最快节点(列表, 数量 = 8) {
     }
     if (!有) break;
   }
-  return 结果;
+  return 大洲留位(结果).slice(0, 上限);
 }
 
 export function 合并去重(列表) {
@@ -703,6 +805,9 @@ function 允许运营商(节点, 选项) {
 
 function 命中地区(节点, 地区) {
   if (!地区 || 地区 === 'all') return true;
+  if (['AS', 'EU', 'NA'].includes(地区)) {
+    return 节点.pinned || 节点.kind === 'domain' || 地区大洲(节点.region) === 地区;
+  }
   if (节点.tier === 0 || 节点.kind === 'domain') return true;
   if (节点.tier === 1 && !节点.region) return true;
   return 节点.region === 地区 || (节点.isp || '').includes(地区中文[地区] || 地区);
@@ -729,7 +834,7 @@ export function 挑选测活样本(列表, 上限 = 16) {
     if (!组.has(键)) 组.set(键, []);
     组.get(键).push(节点);
   }
-  for (const 节点列 of 组.values()) 节点列.sort(比较优选);
+  for (const [键, 节点列] of 组) 组.set(键, 按洲交错(节点列.sort(比较优选)));
   const 选出 = [];
   const 已见 = new Set();
   const 放入 = 节点 => {
@@ -767,9 +872,9 @@ export function 保留可用速度(列表, 每家 = 4) {
     const 稳定 = 合并去重(节点列.filter(节点 => !节点.relay && 稳定可下发(节点)));
     const 主力 = 键 === '电信' || 键 === '移动';
     if (主力 || 键 === '联通' || 键 === '多线') {
-      const 高速上限 = 主力 ? 24 : 键 === '多线' ? 12 : 6;
+      const 高速上限 = 主力 || 键 === '多线' ? 24 : 6;
       const 高速 = 分散优选(稳定.filter(节点 => 节点.speed >= 1), 高速上限);
-      const 备用 = 分散优选(稳定.filter(节点 => !(节点.speed >= 1)), 主力 ? 6 : 2);
+      const 备用 = 分散优选(稳定.filter(节点 => !(节点.speed >= 1)), 主力 ? 6 : 键 === '多线' ? 12 : 2);
       结果.push(...高速, ...备用);
     } else {
       结果.push(...分散优选(稳定, Math.min(上限, 2)));
@@ -969,7 +1074,12 @@ function 按运营商分组(列表) {
   }
   for (const [名, 节点列] of 分组) {
     if (名 === '中转') 分组.set(名, 按地区交错(节点列));
-    else 节点列.sort(比较优选);
+    else {
+      节点列.sort(比较优选);
+      const 实测 = 按洲交错(节点列.filter(节点 => 节点.speed >= 1));
+      const 备用 = 按洲交错(节点列.filter(节点 => !(节点.speed >= 1)));
+      分组.set(名, 实测.concat(备用));
+    }
   }
   return 分组;
 }
@@ -1009,7 +1119,7 @@ export function 编排优选节点(列表, 选项, 现在 = Date.now()) {
   const 四版 = 按主力填充(筛选.filter(节点 => 节点.kind === 'v4' && 节点.tier !== 0));
   const 六版 = 筛选.filter(节点 => 节点.kind === 'v6').sort(比较优选);
   const 保底序 = 选项.balance ? 轮换序列(保底, 现在, Math.min(8, 保底.length), 300000) : 保底;
-  const 四版序 = 选项.balance ? 轮换序列(四版, 现在, Math.min(8, 四版.length), 300000) : 四版;
+  const 四版序 = 大洲留位(选项.balance ? 轮换序列(四版, 现在, Math.min(8, 四版.length), 300000) : 四版, 保底序);
   let 主体;
   if (!四版开启 && 选项.ipv6) {
     主体 = 入口.concat(六版, 域名);
@@ -1027,7 +1137,12 @@ export function 编排优选节点(列表, 选项, 现在 = Date.now()) {
     const 限额 = Math.max(1, Math.floor((选项.limit || 36) * 0.15));
     主体 = 保底序.concat(入口, 四版序, 域名, 六版.slice(0, 限额));
   }
-  return 主体.slice(0, 选项.limit || 36);
+  return 主体.slice(0, 选项.limit || 36).map(节点 => {
+    const 洲 = 地区大洲(节点.region);
+    if (!洲 || 节点.pinned || 节点.isp !== '多线') return 节点;
+    const 地区 = 节点.region === 洲 ? '' : '·' + 节点.region;
+    return { ...节点, colo: 地区中文[洲] + 地区 + (节点.speed >= 1 ? '' : '·候选') };
+  });
 }
 
 export function 生成保底节点(地址列表) {
@@ -1200,7 +1315,8 @@ export function 展开节点(项) {
 }
 
 export function 可持久化节点(列表) {
-  return (列表 || []).filter(节点 => 节点 && 节点.ip && 节点.tier !== 5 && 节点.kind !== 'domain').slice(0, 80);
+  const 候选 = (列表 || []).filter(节点 => 节点 && 节点.ip && 节点.tier !== 5 && 节点.kind !== 'domain');
+  return 候选.length > 80 ? 大洲留位(候选).slice(0, 80) : 候选;
 }
 
 export function 持久化摘要(列表) {

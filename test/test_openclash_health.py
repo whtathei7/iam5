@@ -1,0 +1,174 @@
+"""Offline checks. Run python3 -B -m unittest discover -s test -p 'test_openclash_health.py'."""
+import argparse
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import openclash_health as health
+
+
+OPENAI = health.TARGETS["codex"]
+GOOGLE = health.TARGETS["antigravity"]
+
+
+class ControllerStub:
+    def __init__(self):
+        self.selected = "first"
+        self.updates = []
+
+    def group(self, policy):
+        return {"now": self.selected, "all": ["first", "second"]}
+
+    def select(self, policy, node):
+        self.updates.append(node)
+        self.selected = node
+
+    def candidates(self, target, group):
+        yield "second"
+
+
+class HealthTests(unittest.TestCase):
+    def setUp(self):
+        self.controller = ControllerStub()
+        self.output = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.output)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def statuses(self, codes, failover=True, key=None):
+        results = [health.classify(code, bool(key)) for code in codes]
+        with patch.object(health, "probe", side_effect=results) as probe:
+            ok = health.verify(self.controller, OPENAI, key, failover)
+            self.assertEqual(probe.call_count, len(codes))
+            return ok
+
+    def test_anonymous_401_only_verifies_network(self):
+        self.assertTrue(self.statuses([401]))
+        self.assertIn("未验证身份", self.output.getvalue())
+        self.assertEqual(self.controller.updates, [])
+
+    def test_auth_policy_and_quota_fail_without_switching_or_logging_secrets(self):
+        for code in (401, 403, 429, 451):
+            self.assertFalse(self.statuses([code], key="private-marker"))
+        self.assertNotIn("private-marker", self.output.getvalue())
+        self.assertEqual(self.controller.updates, [])
+
+    def test_read_only_and_transient_errors(self):
+        self.assertFalse(self.statuses([503], failover=False))
+        self.assertTrue(self.statuses([503, 401]))
+        self.assertEqual(self.controller.updates, [])
+
+    def test_persistent_error_switches_and_probes_candidate_twice(self):
+        self.assertTrue(self.statuses([503, 504, 401, 401]))
+        self.assertEqual(self.controller.updates, ["second"])
+
+    def test_failed_recheck_restores_selection(self):
+        self.assertFalse(self.statuses([500, 500, 401, 500]))
+        self.assertEqual(self.controller.updates, ["second", "first"])
+
+    def test_rate_limit_after_switch_restores_selection(self):
+        self.assertFalse(self.statuses([500, 500, 429], key="private-marker"))
+        self.assertEqual(self.controller.updates, ["second", "first"])
+
+    def test_interrupted_check_restores_selection(self):
+        down = health.classify(503, False)
+        with patch.object(health, "probe", side_effect=[down, down, KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt):
+                health.verify(self.controller, OPENAI, None, True)
+        self.assertEqual(self.controller.updates, ["second", "first"])
+
+    def test_does_not_override_manual_direct(self):
+        for name in ["DIRECT", "🎯 全球直连"]:
+            self.controller.selected = name
+            self.assertFalse(self.statuses([502]))
+        self.assertEqual(self.controller.updates, [])
+
+    def test_codex_chatgpt_model_catalog_is_anonymous_only(self):
+        target = health.codex_chatgpt("0.180.0")
+        self.assertEqual(target.host, "chatgpt.com")
+        self.assertEqual(target.path, "/backend-api/codex/models?client_version=0.180.0")
+        with self.assertRaises(argparse.ArgumentTypeError):
+            health.codex_chatgpt("0.180.0&redirect=x")
+        with self.assertRaises(health.CheckError):
+            health.probe(self.controller, target, "private-marker")
+
+    def test_private_files_and_controller_separation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            filename = Path(tmp) / "iam5-openai.key"
+            filename.write_text("private-marker\n")
+            filename.chmod(0o600)
+            self.assertEqual(health.read_key(filename), "private-marker")
+            alias = Path(tmp) / "password"
+            os.link(filename, alias)
+            with self.assertRaises(health.CheckError):
+                health.Controller(9090, alias, tmp)
+            filename.chmod(0o640)
+            with self.assertRaises(health.CheckError):
+                health.read_key(filename)
+            filename.chmod(0o600)
+            alias.unlink()
+            alias.symlink_to(filename)
+            with self.assertRaises(health.CheckError):
+                health.read_key(alias)
+            filename.write_text("value\r\nX-Forged: x")
+            with self.assertRaises(health.CheckError):
+                health.read_key(filename)
+
+    def test_verified_tunnel_and_fixed_requests(self):
+        for target, method, body in [(OPENAI, "GET", b'{"data":[]}'), (GOOGLE, "POST", b'{"currentTier":{}}')]:
+            with patch.object(health.http.client, "HTTPSConnection") as factory:
+                local = Mock(proxy_port=7890)
+                conn = factory.return_value
+                conn.sock.getsockname.return_value = ("127.0.0.1", 12345)
+                conn.getresponse.return_value = Mock(status=200)
+                conn.getresponse.return_value.read.return_value = body
+                self.assertTrue(health.probe(local, target, "private-marker").ok)
+                self.assertEqual(factory.call_args.args, ("127.0.0.1", 7890))
+                self.assertTrue(factory.call_args.kwargs["context"].check_hostname)
+                conn.set_tunnel.assert_called_once_with(target.host, 443)
+                local.check_chain.assert_called_once_with(target, 12345)
+                self.assertNotIn("private-marker", str(local.mock_calls))
+                args = conn.request.call_args.args
+                self.assertEqual(args[:3], (method, target.path, target.body))
+                self.assertEqual(args[3]["Authorization"], "Bearer private-marker")
+
+    def test_wrong_policy_blocks_credential_and_redirects_are_not_followed(self):
+        with patch.object(health.http.client, "HTTPSConnection") as factory:
+            local = Mock(proxy_port=7890)
+            local.check_chain.side_effect = health.CheckError("wrong group")
+            conn = factory.return_value
+            with self.assertRaises(health.CheckError):
+                health.probe(local, GOOGLE, "private-marker")
+            conn.request.assert_not_called()
+            local.check_chain.side_effect = None
+            conn.getresponse.return_value = Mock(status=302)
+            self.assertFalse(health.probe(local, GOOGLE, "private-marker").ok)
+            self.assertEqual(conn.request.call_count, 1)
+
+    def test_inline_candidate_must_be_group_leaf_and_supported_type(self):
+        controller = object.__new__(health.Controller)
+        controller.call = Mock(side_effect=[
+            {"providers": {}},
+            {"proxies": {"DIRECT": {"type": "Direct"}, "a": {"type": "Trojan"},
+                         "b": {"type": "Vless"}, "other": {"type": "Vless"},
+                         "auto": {"type": "Fallback", "all": ["a"]}, "bad": {"type": "Reject"}}},
+            {"delay": 120},
+        ])
+        group = {"now": "a", "all": ["DIRECT", "auto", "a", "b", "bad"]}
+        self.assertEqual(list(controller.candidates(OPENAI, group)), ["b"])
+        self.assertIn("/proxies/b/delay?", controller.call.call_args.args[0])
+
+    def test_provider_candidate_uses_provider_endpoint(self):
+        controller = object.__new__(health.Controller)
+        controller.call = Mock(side_effect=[
+            {"providers": {"codex-local": {"proxies": [{"type": "Trojan", "name": "b"}]}}},
+            {"delay": 120},
+        ])
+        self.assertEqual(list(controller.candidates(GOOGLE, {"now": "a", "all": ["a", "b"]})), ["b"])
+        self.assertIn("/providers/proxies/codex-local/b/healthcheck?", controller.call.call_args.args[0])
